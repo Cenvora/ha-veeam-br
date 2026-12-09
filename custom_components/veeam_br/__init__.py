@@ -899,7 +899,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             )
             return None
 
-    async def fetch_all(operation, what: str, *, refusable: bool = False, **filters) -> list | None:
+    async def fetch_all(operation, what: str, **filters) -> list:
+        """Every item of a collection endpoint, following pagination."""
+        items = await fetch_pages(operation, what, False, filters)
+        if items is None:  # only a refusable fetch answers None
+            raise UnexpectedResponseError(f"{what} endpoint refused the request")
+        return items
+
+    async def fetch_all_refusable(operation, what: str, **filters) -> list | None:
+        """Like fetch_all, but a 403 on the first page returns None."""
+        return await fetch_pages(operation, what, True, filters)
+
+    async def fetch_pages(operation, what: str, refusable: bool, filters: dict) -> list | None:
         """Every item of a collection endpoint, following pagination.
 
         The 1.3 revisions return at most 200 items unless asked for more, and say how many
@@ -1575,10 +1586,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async def fetch_approval_events() -> dict | None:
         """Four-eyes approval requests still pending (1.3-rev3); None if refused."""
         security_api = veeam_client.api("security")
-        items = await fetch_all(
+        items = await fetch_all_refusable(
             security_api.get_all_approval_events,
             "approval events",
-            refusable=True,
             state_filter=[models.EApprovalEventState.PENDING],
         )
         if items is None:
@@ -1599,10 +1609,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async def fetch_appliance_events() -> dict | None:
         """The last day's Veeam Software Appliance events (1.3-rev3); None if refused."""
         security_api = veeam_client.api("security")
-        items = await fetch_all(
+        items = await fetch_all_refusable(
             security_api.get_all_software_appliance_events,
             "software appliance events",
-            refusable=True,
             created_after_filter=dt_util.utcnow() - timedelta(hours=APPLIANCE_RECENT_HOURS),
             order_column=models.ESoftwareApplianceEventsFiltersOrderColumn.CREATIONTIME,
             order_asc=False,
