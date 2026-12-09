@@ -1440,8 +1440,8 @@ class VeeamHAClusterNodeStateSensor(VeeamHAClusterNodeSensorBase):
             "external_endpoint": node.get("external_endpoint"),
         }
 
-    def _compute_icon(self) -> str:
-        state = (self.native_value or "").lower()
+    def _compute_icon(self, value: str | None) -> str:
+        state = (value or "").lower()
         if state in ("running", "streaming"):
             return "mdi:database-check"
         if state in ("crashed", "initdbfailed", "restartfailed", "startfailed", "stopfailed"):
@@ -1452,8 +1452,9 @@ class VeeamHAClusterNodeStateSensor(VeeamHAClusterNodeSensorBase):
 
     def _update_attrs(self) -> None:
         super()._update_attrs()
-        self._attr_native_value = self._compute_native_value()
-        self._attr_icon = self._compute_icon()
+        value = self._compute_native_value()
+        self._attr_native_value = value
+        self._attr_icon = self._compute_icon(value)
         self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
