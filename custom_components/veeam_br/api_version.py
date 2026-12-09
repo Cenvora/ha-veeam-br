@@ -76,7 +76,8 @@ async def async_resolve_api_version(hass: HomeAssistant, data: dict[str, Any]) -
             base_url,
             verify_ssl=verify_ssl,
             versions=list(API_VERSIONS),
-            client=client,
+            # HA types its client as httpx; at runtime that name is httpx2
+            client=client,  # ty: ignore[invalid-argument-type]
         )
     except Exception as err:  # noqa: BLE001 - treated like "nothing detected"
         _LOGGER.debug("API version detection failed: %s", err)

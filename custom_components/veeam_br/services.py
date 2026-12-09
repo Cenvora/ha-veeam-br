@@ -120,6 +120,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         DOMAIN,
         SERVICE_MANAGE_MOVE_COPY,
         manage_move_copy_session,
-        schema=MANAGE_MOVE_COPY_SCHEMA,
+        # HA 2026.12 types schemas as probatio, which accepts voluptuous ones
+        schema=MANAGE_MOVE_COPY_SCHEMA,  # ty: ignore[invalid-argument-type]
         supports_response=SupportsResponse.OPTIONAL,
     )

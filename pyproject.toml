@@ -10,6 +10,8 @@ python-version = "3.11"
 
 [tool.ty.rules]
 possibly-unresolved-reference = "warn"
+# Entities override Entity's _attr_-backed attributes with properties, as HA documents
+incompatible-property-override = "ignore"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

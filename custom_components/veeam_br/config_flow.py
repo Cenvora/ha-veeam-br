@@ -101,8 +101,10 @@ async def async_find_working_port(
             versions=list(API_VERSIONS),
             verify_ssl=verify_ssl,
             # Home Assistant's shared client: a new one would build an SSL context, and
-            # load the CA bundle, on the event loop
-            client=get_async_client(hass, verify_ssl=verify_ssl),
+            # load the CA bundle, on the event loop. Typed as httpx; at runtime it is httpx2.
+            client=get_async_client(  # ty: ignore[invalid-argument-type]
+                hass, verify_ssl=verify_ssl
+            ),
         )
     except Exception as err:  # noqa: BLE001 - a failed probe just means no advice to give
         _LOGGER.debug("Port probe failed: %s", err)
@@ -476,7 +478,8 @@ class VeeamBROptionsFlow(OptionsFlowWithReload):
 
         return self.async_show_form(
             step_id="init",
-            data_schema=options_schema,
+            # HA 2026.12 types schemas as probatio, which accepts voluptuous ones
+            data_schema=options_schema,  # ty: ignore[invalid-argument-type]
             errors=errors,
             description_placeholders={"wrong_port": str(wrong_port or "")},
         )
