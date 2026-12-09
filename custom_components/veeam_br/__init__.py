@@ -34,6 +34,8 @@ from .const import (
     DEFAULT_API_VERSION,
     DEFAULT_VERIFY_SSL,
     DOMAIN,
+    FEATURE_APPLIANCE_EVENTS,
+    FEATURE_APPROVAL_EVENTS,
     FEATURE_HA_CLUSTER,
     FEATURE_MALWARE_EVENTS,
     FEATURE_MALWARE_OBJECTS,
@@ -84,6 +86,16 @@ from .security_analyzer import (
 from .security_analyzer import (
     summarize as summarize_security_analyzer,
 )
+from .security_events import (
+    APPLIANCE_RECENT_HOURS,
+    EVENT_APPLIANCE,
+    EVENT_APPROVAL_REQUESTED,
+    ApplianceEventTracker,
+    parse_appliance_event,
+    parse_approval_event,
+    summarize_appliance_events,
+    summarize_approvals,
+)
 from .services import async_setup_services
 from .tracking import NewItemTracker, with_iso_times
 
@@ -118,6 +130,8 @@ ENDPOINT_LABELS = {
     "move_copy_sessions": "move/copy sessions awaiting action",
     "recovery_appliances": "recovery appliances",
     "security_analyzer": "Security & Compliance Analyzer results",
+    "approval_events": "pending approval requests",
+    "appliance_events": "software appliance events",
 }
 
 # Repository types that have no immutability of their own. Their Immutable sensor reads
@@ -455,6 +469,31 @@ def _repository_immutability(type_raw, extras) -> tuple[bool | None, int | None]
     return None, None
 
 
+def _repository_immutability_mode(extras) -> str | None:
+    """How an immutable repository's lock is set (API 1.3-rev3, VBR 13.2).
+
+    RepositorySettings locks backups for the repository's fixed period; RetentionSettings
+    keeps them locked for each job's retention. Reported next to the settings
+    _repository_immutability reads: in an ``immutability`` block, or directly in
+    ``repository`` for Linux hardened and Linux local repositories.
+    """
+    extras = extras if isinstance(extras, dict) else {}
+    blocks = [
+        storage.get("immutability")
+        for storage in (extras.get("bucket"), extras.get("container"))
+        if isinstance(storage, dict)
+    ]
+    settings = extras.get("repository")
+    if isinstance(settings, dict):
+        blocks.extend([settings.get("immutability"), settings])
+    for block in blocks:
+        if isinstance(block, dict):
+            mode = block.get("immutabilityMode")
+            if isinstance(mode, str) and mode:
+                return mode
+    return None
+
+
 # Device identifier prefixes, mapped to the coordinator data that keeps them alive
 DEVICE_KINDS = {
     "job_": "jobs",
@@ -667,6 +706,8 @@ def _prepare_sdk(api_version: str, api_module: str) -> Any:
         FEATURE_SECURITY_ANALYZER,
         FEATURE_SECURITY_ANALYZER_LAST_RUN,
         FEATURE_SECURITY_ANALYZER_START,
+        FEATURE_APPROVAL_EVENTS,
+        FEATURE_APPLIANCE_EVENTS,
     ):
         if check_api_feature_availability(api_version, feature):
             modules.append(f"{package}.{feature}")
@@ -780,6 +821,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Cleared when the server refuses the account (Backup or Security Administrator only)
     security_analyzer_permitted = True
 
+    approval_events_supported = check_api_feature_availability(api_version, FEATURE_APPROVAL_EVENTS)
+    appliance_events_supported = check_api_feature_availability(
+        api_version, FEATURE_APPLIANCE_EVENTS
+    )
+    approval_tracker = NewItemTracker()
+    appliance_tracker = ApplianceEventTracker()
+    # Cleared when the server refuses the account (Backup or Security Administrator only).
+    # Both endpoints allow the same roles, so one refusal stops both.
+    security_events_permitted = True
+
     proxy_states_supported = check_api_feature_availability(api_version, FEATURE_PROXY_STATES)
     proxies_endpoint = "get_all_proxies_states" if proxy_states_supported else "get_all_proxies"
     _LOGGER.debug("Proxy states endpoint available on %s: %s", api_version, proxy_states_supported)
@@ -848,12 +899,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             )
             return None
 
-    async def fetch_all(operation, what: str, **filters) -> list:
+    async def fetch_all(operation, what: str, *, refusable: bool = False, **filters) -> list | None:
         """Every item of a collection endpoint, following pagination.
 
         The 1.3 revisions return at most 200 items unless asked for more, and say how many
         there are in pagination.total. Raises UnexpectedResponseError when a page is not a
-        result at all, so a refused request is not mistaken for an empty collection.
+        result at all, so a refused request is not mistaken for an empty collection. With
+        refusable, a 403 on the first page returns None instead.
         """
         items: list = []
         skip = 0
@@ -861,6 +913,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             result = await veeam_client.call(operation, skip=skip, limit=PAGE_LIMIT, **filters)
             page = getattr(result, "data", None)
             if not isinstance(page, list):
+                if refusable and skip == 0 and _refused_by_role(result):
+                    return None
                 raise UnexpectedResponseError(
                     f"{what} endpoint answered {_describe_response(result)}"
                 )
@@ -1087,6 +1141,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     repo_dict["is_immutable"] = is_immutable
                 if immutability_days is not None:
                     repo_dict["immutability_days"] = immutability_days
+                immutability_mode = _repository_immutability_mode(extras)
+                if immutability_mode is not None:
+                    repo_dict["immutability_mode"] = immutability_mode
                 _LOGGER.debug(
                     "Repository %s: type=%s immutable=%s days=%s",
                     repo_dict["name"],
@@ -1452,11 +1509,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         nonlocal security_analyzer_permitted
         security_api = veeam_client.api("security")
         result = await veeam_client.call(security_api.get_best_practices_compliance_result)
-        items = getattr(result, "items", None)
+        # API 1.3-rev3 (VBR 13.2) pages this list under "data"; earlier revisions use "items".
+        # The default page of 200 holds every check the analyzer has.
+        items = getattr(result, "data", None)
+        if not isinstance(items, list):
+            items = getattr(result, "items", None)
         if not isinstance(items, list):
             if _refused_by_role(result):
                 security_analyzer_permitted = False
-                _LOGGER.info(
+                _LOGGER.warning(
                     "Not monitoring the Security & Compliance Analyzer on %s: the server "
                     "allows that to the Backup Administrator and Security Administrator "
                     "roles only. Reload the integration after changing the account's role",
@@ -1499,6 +1560,62 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 },
             )
         return summarize_security_analyzer(practices, last_run)
+
+    def refuse_security_events(what: str) -> None:
+        nonlocal security_events_permitted
+        security_events_permitted = False
+        _LOGGER.warning(
+            "Not monitoring %s on %s: the server allows that to the Backup Administrator "
+            "and Security Administrator roles only. Reload the integration after changing "
+            "the account's role",
+            what,
+            host,
+        )
+
+    async def fetch_approval_events() -> dict | None:
+        """Four-eyes approval requests still pending (1.3-rev3); None if refused."""
+        security_api = veeam_client.api("security")
+        items = await fetch_all(
+            security_api.get_all_approval_events,
+            "approval events",
+            refusable=True,
+            state_filter=[models.EApprovalEventState.PENDING],
+        )
+        if items is None:
+            refuse_security_events("four-eyes approval requests")
+            return None
+        pending = [
+            request
+            for request in parse_malware(items, parse_approval_event, "approval event")
+            # The filter should already ensure it; a request decided meanwhile is not pending
+            if request["state"] in (None, "Pending")
+        ]
+        for request in approval_tracker.update(pending):
+            hass.bus.async_fire(
+                EVENT_APPROVAL_REQUESTED, {"entry_id": entry.entry_id, **with_iso_times(request)}
+            )
+        return summarize_approvals(pending)
+
+    async def fetch_appliance_events() -> dict | None:
+        """The last day's Veeam Software Appliance events (1.3-rev3); None if refused."""
+        security_api = veeam_client.api("security")
+        items = await fetch_all(
+            security_api.get_all_software_appliance_events,
+            "software appliance events",
+            refusable=True,
+            created_after_filter=dt_util.utcnow() - timedelta(hours=APPLIANCE_RECENT_HOURS),
+            order_column=models.ESoftwareApplianceEventsFiltersOrderColumn.CREATIONTIME,
+            order_asc=False,
+        )
+        if items is None:
+            refuse_security_events("software appliance events")
+            return None
+        recent = parse_malware(items, parse_appliance_event, "software appliance event")
+        for event in appliance_tracker.update(recent):
+            hass.bus.async_fire(
+                EVENT_APPLIANCE, {"entry_id": entry.entry_id, **with_iso_times(event)}
+            )
+        return summarize_appliance_events(recent, appliance_tracker.last_event)
 
     async def fetch_malware_objects() -> dict:
         """The objects currently marked Infected or Suspicious (1.3-rev2)."""
@@ -1574,6 +1691,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             security_analyzer = await run("security_analyzer", fetch_security_analyzer, None)
         else:
             security_analyzer, fetch_ok["security_analyzer"] = None, True
+        if approval_events_supported and security_events_permitted:
+            approval_events = await run("approval_events", fetch_approval_events, None)
+        else:
+            approval_events, fetch_ok["approval_events"] = None, True
+        if appliance_events_supported and security_events_permitted:
+            appliance_events = await run("appliance_events", fetch_appliance_events, None)
+        else:
+            appliance_events, fetch_ok["appliance_events"] = None, True
 
         if isinstance(repositories_result, tuple):
             repositories, fetch_ok["repository_states"] = repositories_result
@@ -1607,6 +1732,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             "move_copy_sessions": move_copy_sessions,
             "recovery_appliances": recovery_appliances,
             "security_analyzer": security_analyzer,
+            "approval_events": approval_events,
+            "appliance_events": appliance_events,
             "fetch_ok": fetch_ok,
             "diagnostics": {
                 "connected": True,

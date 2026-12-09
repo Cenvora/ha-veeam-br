@@ -24,6 +24,7 @@ This project is an independent, open source project. It is not affiliated with, 
 - 📱 **Rich Attributes**: Detailed information including last run, next run, and job type
 - 🔀 **High Availability**: Monitor a clustered server and automate switchover or failover
 - 🛡️ **Malware Detection**: Malware events as sensors and bus events; infected and suspicious objects on VBR 13.1
+- 🔐 **Four-Eyes Approvals and Appliance Events**: Pending approval requests and Veeam Software Appliance events on VBR 13.2
 
 ## Requirements
 
@@ -57,14 +58,15 @@ specific revision instead if you want it pinned.
 
 | VBR Version | API Version | Notes |
 | ----------- | ----------- | ----- |
-| 13.1.0.411  | `1.3-rev2`  | Default |
+| 13.2.0.193  | `1.3-rev3`  | Default |
+| 13.1.0.411  | `1.3-rev2`  | |
 | 13.0.1.180  | `1.3-rev1`  | |
 | 13.0.0.4967 | `1.3-rev0`  | |
 | 12.3.1.1139 | `1.2-rev1`  | |
 
 Older VBR releases are not supported. The list is discovered at runtime from the installed
 [veeam-br](https://github.com/Cenvora/veeam-br) library, so it reflects whichever revisions
-that version ships (`1.3-rev2` requires veeam-br 0.3.0 or newer).
+that version ships (`1.3-rev3` requires veeam-br 0.6.0 or newer).
 
 ## Installation
 ### HACS (Recommended)
@@ -201,7 +203,7 @@ Each backup job creates a device with the following sensors:
 ### Other Devices
 
 The integration also creates devices for:
-- **Repositories**: Each repository device has sensors for type, capacity, free space, used space, online status, etc., and a rescan button.
+- **Repositories**: Each repository device has sensors for type, capacity, free space, used space, online status, etc., and a rescan button. On Veeam B&R 13.2 (API `1.3-rev3`) the **Immutable** sensor also carries the repository's `immutability_mode` where the server reports one.
 - **Scale-Out Backup Repositories (SOBRs)**: Each SOBR device has sensors for description, extent count, and buttons for each extent to enable/disable sealed mode and maintenance mode.
 - **Server**: Server device has sensors for build version, platform, database info, etc. On
   Veeam B&R 13.1 (API `1.3-rev2`) it also counts backup moves and copies awaiting a decision;
@@ -222,7 +224,8 @@ The integration also creates devices for:
 - **Security**: malware events on every API version, and on Veeam B&R 13.1 (API `1.3-rev2`)
   the objects currently marked infected or suspicious. See
   [Malware Detection](#malware-detection) below. It also carries the
-  [Security & Compliance Analyzer](#security--compliance-analyzer).
+  [Security & Compliance Analyzer](#security--compliance-analyzer), and on Veeam B&R 13.2
+  (API `1.3-rev3`) [four-eyes approvals and appliance events](#four-eyes-approvals-and-appliance-events).
 
 ## Malware Detection
 
@@ -277,7 +280,7 @@ API version has it, and its results go on the **Security** device.
 
 | Entity | Notes |
 | ------ | ----- |
-| Best Practice Violations | How many checks are in violation; `violating` lists them with any note, and `by_status` counts every status |
+| Best Practice Violations | How many checks are in violation; `violating` lists them with any note, `by_status` counts every status, and on API `1.3-rev3` each check also has its `group` and `type`, with violations counted per group in `by_group` |
 | Best Practices | Problem while any check is in violation |
 | Last Analyzer Run | When the last run finished, or started if one is running; state, result, message and who started it as attributes |
 | Run Security Analyzer | Starts a run now instead of waiting for the schedule; unavailable while one is running |
@@ -303,6 +306,45 @@ automation:
         data:
           title: "Veeam security best practice violated"
           message: "{{ trigger.event.data.name }}"
+```
+
+## Four-Eyes Approvals and Appliance Events
+
+Veeam B&R 13.2 (API `1.3-rev3`) adds two feeds to the **Security** device.
+
+| Entity | Notes |
+| ------ | ----- |
+| Pending Approvals | Four-eyes authorization requests waiting for a second administrator; the 25 closest to expiring in `requests`, with who asked and when each expires |
+| Approval Pending | On while any request is waiting; `requests` lists their names |
+| Last Appliance Event | When the latest Veeam Software Appliance event was created; name, description, severity and who caused it as attributes. Keeps its value through a quiet day |
+| Appliance Events (24h) | Appliance events created in the last 24 hours, with a `by_severity` breakdown |
+
+Appliance events come from Veeam Software, Infrastructure and Hardened Appliances: sign-in
+attempts and account locks, changes made by the security officer, storage alerts.
+
+Each request or appliance event first seen after Home Assistant starts is also fired on the bus,
+as `veeam_br_approval_requested` (`entry_id`, `id`, `name`, `description`, `state`,
+`created_by`, `creation_time`, `expiration_time`) or `veeam_br_appliance_event` (`entry_id`,
+`id`, `name`, `description`, `severity`, `created_by`, `creation_time`, `received_time`).
+Ones already there at startup are not fired again.
+
+As with the analyzer, the server shows both feeds to the **Backup Administrator** and **Security
+Administrator** roles only. With any other role these entities are not created, and after one
+refused request (logged once) the integration stops asking until it is reloaded.
+
+```yaml
+automation:
+  - alias: "Veeam approval requested"
+    trigger:
+      - platform: event
+        event_type: veeam_br_approval_requested
+    action:
+      - service: notify.notify
+        data:
+          title: "Veeam needs a second approval"
+          message: >
+            {{ trigger.event.data.name }} requested by {{ trigger.event.data.created_by }},
+            expires {{ trigger.event.data.expiration_time }}
 ```
 
 ## Move/Copy Sessions Awaiting Action
@@ -545,7 +587,23 @@ Fires when a backup move or copy stops to wait for a retry, detach or undo. Hand
 
 <sub>Source: [`move_copy_action_required.yaml`](blueprints/automation/veeam_br/move_copy_action_required.yaml)</sub>
 
-The four above react to the integration's bus events rather than to an entity, so there is
+### Four-eyes approval requested
+
+Fires when an operation waits for a second administrator's [four-eyes approval](#four-eyes-approvals-and-appliance-events), with who asked and when the request expires. Needs `1.3-rev3`.
+
+[![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2FCenvora%2Fha-veeam-br%2Fmain%2Fblueprints%2Fautomation%2Fveeam_br%2Fapproval_requested.yaml)
+
+<sub>Source: [`approval_requested.yaml`](blueprints/automation/veeam_br/approval_requested.yaml)</sub>
+
+### Software Appliance event
+
+Fires on each new [Veeam Software Appliance event](#four-eyes-approvals-and-appliance-events); Warning only by default. Needs `1.3-rev3`.
+
+[![Import blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fraw.githubusercontent.com%2FCenvora%2Fha-veeam-br%2Fmain%2Fblueprints%2Fautomation%2Fveeam_br%2Fappliance_event.yaml)
+
+<sub>Source: [`appliance_event.yaml`](blueprints/automation/veeam_br/appliance_event.yaml)</sub>
+
+The six above react to the integration's bus events rather than to an entity, so there is
 nothing to pick; each can be limited to one Veeam server when you run several.
 
 ### A note on which sensor to pick

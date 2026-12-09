@@ -52,10 +52,10 @@ def _api_versions() -> dict[str, str]:
 # API version options, e.g. {"1.2-rev1": "v1_2_rev1", ..., "1.3-rev2": "v1_3_rev2"}
 API_VERSIONS = _api_versions()
 
-# Newest API revision veeam-br ships (1.3-rev2 is served by Veeam B&R 13.1). Used when auto
-# detection cannot tell, and for entries that predate the option. Users on older servers can
-# pick an older revision; the config flow validates the connection, so a revision the server
-# does not serve fails at setup rather than silently.
+# Newest API revision veeam-br ships (1.3-rev2 is served by Veeam B&R 13.1, 1.3-rev3 by
+# 13.2). Used when auto detection cannot tell, and for entries that predate the option. Users
+# on older servers can pick an older revision; the config flow validates the connection, so
+# a revision the server does not serve fails at setup rather than silently.
 DEFAULT_API_VERSION = next(reversed(API_VERSIONS))
 
 # Package directory backing DEFAULT_API_VERSION
@@ -112,6 +112,9 @@ FEATURE_RECOVERY_APPLIANCES = "api.agents.get_agents_recovery_appliances"
 FEATURE_SECURITY_ANALYZER = "api.security.get_best_practices_compliance_result"
 FEATURE_SECURITY_ANALYZER_LAST_RUN = "api.security.get_security_analyzer_session"
 FEATURE_SECURITY_ANALYZER_START = "api.security.start_security_analyzer"
+# Four-eyes approval requests and Veeam Software Appliance events: 1.3-rev3 (VBR 13.2)
+FEATURE_APPROVAL_EVENTS = "api.security.get_all_approval_events"
+FEATURE_APPLIANCE_EVENTS = "api.security.get_all_software_appliance_events"
 FEATURE_JOB_START = "models.job_start_spec"
 FEATURE_JOB_STOP = "models.job_stop_spec"
 FEATURE_JOB_RETRY = "models.job_retry_spec"
@@ -140,6 +143,8 @@ ALL_FEATURES = (
     FEATURE_SECURITY_ANALYZER,
     FEATURE_SECURITY_ANALYZER_LAST_RUN,
     FEATURE_SECURITY_ANALYZER_START,
+    FEATURE_APPROVAL_EVENTS,
+    FEATURE_APPLIANCE_EVENTS,
     FEATURE_JOB_START,
     FEATURE_JOB_STOP,
     FEATURE_JOB_RETRY,

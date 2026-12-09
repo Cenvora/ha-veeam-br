@@ -163,6 +163,9 @@ class FakeServer:
             ("security", "get_best_practices_compliance_result"): SimpleNamespace(items=[]),
             # Never run: the server answers 404
             ("security", "get_security_analyzer_session"): error(404, "No session", "NotFound"),
+            # 1.3-rev3 (VBR 13.2) only
+            ("security", "get_all_approval_events"): paged([]),
+            ("security", "get_all_software_appliance_events"): paged([]),
         }
 
     def handle(self, namespace: str, operation: str, kwargs: dict) -> Any:

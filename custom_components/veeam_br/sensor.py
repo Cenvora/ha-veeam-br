@@ -64,6 +64,8 @@ async def async_setup_entry(
     move_copy_added = False
     recovery_appliances_added = False
     security_analyzer_added = False
+    approval_events_added = False
+    appliance_events_added = False
 
     @callback
     def _sync_entities() -> None:
@@ -75,6 +77,8 @@ async def async_setup_entry(
         nonlocal move_copy_added
         nonlocal recovery_appliances_added
         nonlocal security_analyzer_added
+        nonlocal approval_events_added
+        nonlocal appliance_events_added
 
         if not coordinator.data:
             return
@@ -301,6 +305,18 @@ async def async_setup_entry(
                 ]
             )
             security_analyzer_added = True
+        # 1.3-rev3, for an account the server lets ask: None otherwise
+        if not approval_events_added and coordinator.data.get("approval_events") is not None:
+            new_entities.append(VeeamPendingApprovalsSensor(coordinator, entry))
+            approval_events_added = True
+        if not appliance_events_added and coordinator.data.get("appliance_events") is not None:
+            new_entities.extend(
+                [
+                    VeeamLastApplianceEventSensor(coordinator, entry),
+                    VeeamRecentApplianceEventsSensor(coordinator, entry),
+                ]
+            )
+            appliance_events_added = True
 
         if new_entities:
             _LOGGER.debug("Adding %d Veeam sensors", len(new_entities))
@@ -1826,6 +1842,88 @@ class VeeamMalwareObjectsSensor(VeeamSecurityBaseSensor):
         return "mdi:biohazard" if self._severity == "infected" else "mdi:shield-search"
 
 
+class VeeamPendingApprovalsSensor(VeeamSecurityBaseSensor):
+    """How many four-eyes approval requests await a decision (1.3-rev3)."""
+
+    endpoint = "approval_events"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator, config_entry):
+        super().__init__(coordinator, config_entry)
+        self._attr_unique_id = f"{config_entry.entry_id}_security_pending_approvals"
+        self._attr_name = "Pending Approvals"
+
+    @property
+    def native_value(self) -> int | None:
+        approvals = self._security()
+        return approvals.get("pending") if approvals else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"requests": (self._security() or {}).get("requests") or []}
+
+    @property
+    def icon(self) -> str:
+        return "mdi:account-clock" if self.native_value else "mdi:account-check"
+
+
+class VeeamLastApplianceEventSensor(VeeamSecurityBaseSensor):
+    """When the latest Veeam Software Appliance event was raised (1.3-rev3)."""
+
+    endpoint = "appliance_events"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_icon = "mdi:server-security"
+
+    def __init__(self, coordinator, config_entry):
+        super().__init__(coordinator, config_entry)
+        self._attr_unique_id = f"{config_entry.entry_id}_security_last_appliance_event"
+        self._attr_name = "Last Appliance Event"
+
+    def _event(self) -> dict[str, Any] | None:
+        return (self._security() or {}).get("last_event")
+
+    @property
+    def native_value(self):
+        event = self._event()
+        return event.get("creation_time") if event else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        event = self._event() or {}
+        return {
+            "event_id": event.get("id"),
+            "name": event.get("name"),
+            "description": event.get("description"),
+            "severity": event.get("severity"),
+            "created_by": event.get("created_by"),
+            "received_time": received.isoformat()
+            if (received := event.get("received_time"))
+            else None,
+        }
+
+
+class VeeamRecentApplianceEventsSensor(VeeamSecurityBaseSensor):
+    """How many appliance events the last 24 hours brought, by severity (1.3-rev3)."""
+
+    endpoint = "appliance_events"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:server-security"
+
+    def __init__(self, coordinator, config_entry):
+        super().__init__(coordinator, config_entry)
+        self._attr_unique_id = f"{config_entry.entry_id}_security_appliance_events_24h"
+        self._attr_name = "Appliance Events (24h)"
+
+    @property
+    def native_value(self) -> int | None:
+        events = self._security()
+        return events.get("recent_count") if events else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"by_severity": (self._security() or {}).get("recent_by_severity") or {}}
+
+
 # ===========================
 # MOVE/COPY SESSIONS AWAITING ACTION (server device, 1.3-rev2)
 # ===========================
@@ -1942,6 +2040,7 @@ class VeeamBestPracticeViolationsSensor(VeeamSecurityBaseSensor):
         return {
             "violating": analyzer.get("violating") or [],
             "by_status": analyzer.get("counts") or {},
+            "by_group": analyzer.get("violations_by_group") or {},
         }
 
     @property

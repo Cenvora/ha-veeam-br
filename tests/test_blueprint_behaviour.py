@@ -27,6 +27,10 @@ from custom_components.veeam_br.const import DOMAIN  # noqa: E402
 from custom_components.veeam_br.malware import EVENT_MALWARE  # noqa: E402
 from custom_components.veeam_br.move_copy import EVENT_MOVE_COPY  # noqa: E402
 from custom_components.veeam_br.recovery_appliances import EVENT_RECOVERY_APPLIANCE  # noqa: E402
+from custom_components.veeam_br.security_events import (  # noqa: E402
+    EVENT_APPLIANCE,
+    EVENT_APPROVAL_REQUESTED,
+)
 from custom_components.veeam_br.security_analyzer import (  # noqa: E402
     EVENT_BEST_PRACTICE_VIOLATION,
 )
@@ -331,6 +335,115 @@ async def test_recovery_appliance_limited_to_one_server(hass, tmp_path, entry, n
     )
 
     await fire(hass, EVENT_RECOVERY_APPLIANCE, appliance_event(entry_id=OTHER_ENTRY_ID))
+
+    assert not notify_calls
+
+
+# ---------------------------------------------------------------------------
+# Four-eyes approval requested and Software Appliance events (1.3-rev3)
+# ---------------------------------------------------------------------------
+
+
+def approval_request(**overrides) -> dict:
+    return {
+        "entry_id": ENTRY_ID,
+        "id": "approval-1",
+        "name": "Delete backup",
+        "description": "Remove Backup Job 1 from disk",
+        "state": "Pending",
+        "created_by": "VBR01\alice",
+        "creation_time": "2026-12-09T10:00:00+00:00",
+        "expiration_time": "2026-12-10T10:00:00+00:00",
+        **overrides,
+    }
+
+
+def software_appliance_event(**overrides) -> dict:
+    return {
+        "entry_id": ENTRY_ID,
+        "id": "event-1",
+        "name": "vsa01: SSH enabled",
+        "description": "Remote access was turned on",
+        "severity": "Warning",
+        "created_by": "VBR01\alice",
+        "creation_time": "2026-12-09T10:00:00+00:00",
+        "received_time": "2026-12-09T10:00:05+00:00",
+        **overrides,
+    }
+
+
+async def test_approval_requested_notifies(hass, tmp_path, entry, notify_calls):
+    await use_blueprint(hass, tmp_path, "approval_requested.yaml", {"notification_action": NOTIFY})
+
+    await fire(hass, EVENT_APPROVAL_REQUESTED, approval_request())
+
+    assert len(notify_calls) == 1
+    data = notify_calls[0].data
+    assert data["title"] == "Veeam: approval needed: Delete backup"
+    assert data["message"].startswith(
+        "Delete backup, requested by VBR01\alice, is waiting for approval on vbr01.example.com."
+        " Remove Backup Job 1 from disk"
+    )
+    assert "It expires at" in data["message"]
+
+
+async def test_approval_requested_without_optional_fields(hass, tmp_path, entry, notify_calls):
+    await use_blueprint(hass, tmp_path, "approval_requested.yaml", {"notification_action": NOTIFY})
+
+    await fire(
+        hass,
+        EVENT_APPROVAL_REQUESTED,
+        approval_request(created_by=None, description=None, expiration_time=None),
+    )
+
+    assert notify_calls[0].data["message"] == (
+        "Delete backup is waiting for approval on vbr01.example.com."
+    )
+
+
+async def test_approval_requested_limited_to_one_server(hass, tmp_path, entry, notify_calls):
+    await use_blueprint(
+        hass,
+        tmp_path,
+        "approval_requested.yaml",
+        {"notification_action": NOTIFY, "veeam_server": ENTRY_ID},
+    )
+
+    await fire(hass, EVENT_APPROVAL_REQUESTED, approval_request(entry_id=OTHER_ENTRY_ID))
+
+    assert not notify_calls
+
+
+async def test_appliance_event_notifies(hass, tmp_path, entry, notify_calls):
+    await use_blueprint(hass, tmp_path, "appliance_event.yaml", {"notification_action": NOTIFY})
+
+    await fire(hass, EVENT_APPLIANCE, software_appliance_event())
+
+    assert len(notify_calls) == 1
+    data = notify_calls[0].data
+    assert data["title"] == "Veeam appliance warning: vsa01: SSH enabled"
+    assert ", by VBR01\alice. Remote access was turned on Server: vbr01.example.com." in (
+        data["message"]
+    )
+
+
+async def test_appliance_event_default_skips_info(hass, tmp_path, entry, notify_calls):
+    await use_blueprint(hass, tmp_path, "appliance_event.yaml", {"notification_action": NOTIFY})
+
+    await fire(hass, EVENT_APPLIANCE, software_appliance_event(severity="Info"))
+
+    assert not notify_calls
+
+
+async def test_appliance_event_limited_to_one_server(hass, tmp_path, entry, notify_calls):
+    await use_blueprint(
+        hass,
+        tmp_path,
+        "appliance_event.yaml",
+        {"notification_action": NOTIFY, "veeam_server": ENTRY_ID},
+    )
+
+    await fire(hass, EVENT_APPLIANCE, software_appliance_event(entry_id=OTHER_ENTRY_ID))
 
     assert not notify_calls
 

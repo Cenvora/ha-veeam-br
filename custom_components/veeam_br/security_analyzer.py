@@ -37,6 +37,9 @@ def parse_best_practice(
         "name": _text(getattr(item, "best_practice", None)),
         "status": get_enum_value(getattr(item, "status", None), None),
         "note": _text(getattr(item, "note", None)),
+        # 1.3-rev3 (VBR 13.2): General or Product, and the check's stable identifier
+        "group": get_enum_value(getattr(item, "group", None), None),
+        "type": get_enum_value(getattr(item, "type_", None), None),
     }
 
 
@@ -64,10 +67,25 @@ def summarize(practices: list[dict[str, Any]], last_run: dict[str, Any] | None) 
         status = practice.get("status") or "Unknown"
         counts[status] = counts.get(status, 0) + 1
     violating = [p for p in practices if p.get("status") == VIOLATION]
+    by_group: dict[str, int] = {}
+    for practice in violating:
+        if practice.get("group"):
+            by_group[practice["group"]] = by_group.get(practice["group"], 0) + 1
     return {
         "violations": len(violating),
         "counts": counts,
-        "violating": [{"id": p["id"], "name": p["name"], "note": p["note"]} for p in violating],
+        # Empty before 1.3-rev3, which does not say which group a check belongs to
+        "violations_by_group": by_group,
+        "violating": [
+            {
+                "id": p["id"],
+                "name": p["name"],
+                "note": p["note"],
+                "group": p.get("group"),
+                "type": p.get("type"),
+            }
+            for p in violating
+        ],
         "last_run": last_run,
     }
 
