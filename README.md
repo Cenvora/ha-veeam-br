@@ -8,7 +8,7 @@
 Veeam Backup & Replication Integration for Home Assistant
 </h1>
 
-[![hacs_badge](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/hacs/integration)
+[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=Cenvora&repository=ha-veeam-br&category=integration)
 
 A Home Assistant custom integration that monitors Veeam Backup & Replication servers. This integration provides real-time monitoring of backup jobs and their status directly in Home Assistant. 
 
@@ -28,7 +28,7 @@ This project is an independent, open source project. It is not affiliated with, 
 
 ## Requirements
 
-- Home Assistant 2026.1 or newer
+- Home Assistant 2026.11 or newer
 - Veeam Backup & Replication server with the REST API enabled, on a supported license
   (see [Licensing](#licensing))
 
@@ -69,19 +69,23 @@ Older VBR releases are not supported. The list is discovered at runtime from the
 that version ships (`1.3-rev3` requires veeam-br 0.6.0 or newer).
 
 ## Installation
-### HACS (Recommended)
+### Marketplace (Recommended)
 
-Have [HACS](https://hacs.xyz/) installed, this will allow you to update easily.
+Home Assistant 2026.11 and newer has the Marketplace built in, under **Settings > Marketplace**
+(it replaces HACS and uses the same catalog), so updates show up like any other.
 
-* Adding ha-veeam-br to HACS can be using this button:
+* Open ha-veeam-br in your Marketplace with this button:
 
-[![image](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Cenvora&repository=ha-veeam-br&category=integration)
+[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=Cenvora&repository=ha-veeam-br&category=integration)
 
 > [!NOTE]
-> If the button above doesn't work, add `https://github.com/Cenvora/ha-veeam-br` as a custom repository of type Integration in HACS.
+> If the button above doesn't work, add `https://github.com/Cenvora/ha-veeam-br` as a custom repository of type Integration in **Settings > Marketplace**.
 
 * Click install on the `Veeam Backup & Replication` integration.
 * Restart Home Assistant.
+* Set it up with this button, or under **Settings > Devices & services > Add integration**:
+
+[![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=veeam_br)
 
 <details><summary>Manual Install</summary>
 
@@ -503,8 +507,8 @@ Click **Import blueprint**, then create automations from it under
 **Settings → Automations & scenes → Blueprints**.
 
 > [!NOTE]
-> Blueprints are not installed by HACS — Home Assistant has no mechanism for an integration to
-> ship them, and HACS has no blueprint category. The import links below fetch them from this
+> Blueprints are not installed by the Marketplace — Home Assistant has no mechanism for an integration to
+> ship them, and the Marketplace has no blueprint category. The import links below fetch them from this
 > repository directly.
 
 ### Backup job failed

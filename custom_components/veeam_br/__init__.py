@@ -9,7 +9,7 @@ import sys
 from datetime import timedelta, timezone
 from typing import Any
 
-import httpx
+import httpx2
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME, Platform
 from homeassistant.core import HomeAssistant, callback
@@ -107,7 +107,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 # Failures to reach the server at all, as veeam-br lets them through. TimeoutError is an
 # OSError, so it is covered too.
-TRANSPORT_ERRORS = (httpx.HTTPError, OSError)
+TRANSPORT_ERRORS = (httpx2.HTTPError, OSError)
 
 # Safety stop for paging: a server whose pagination never adds up must not loop forever
 MAX_PAGES = 100

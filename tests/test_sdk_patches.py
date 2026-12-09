@@ -6,6 +6,7 @@ no Home Assistant modules, so it can be loaded directly.
 """
 
 from datetime import datetime
+import datetime as datetime_module
 import importlib
 import importlib.util
 from pathlib import Path
@@ -83,7 +84,7 @@ def test_null_timestamp_fails_before_patch_and_parses_after(package, null_field)
     payload = job_payload(package, module, **{null_field: None})
 
     # Unpatched: the exact TypeError from the issue
-    with pytest.raises(TypeError, match="object of type 'NoneType' has no len"):
+    with pytest.raises(TypeError, match="fromisoformat: argument must be str"):
         module.JobStateModel.from_dict(payload)
 
     assert sdk_patches.patch_null_values(module, unset) is True
@@ -154,10 +155,12 @@ def test_patch_is_idempotent():
 
     module = _fresh_model_module(package, "job_state_model")
     assert sdk_patches.patch_null_values(module, unset) is True
-    patched_isoparse = module.isoparse
+    patched_datetime = module.datetime
+    patched_uuid = module.UUID
 
     assert sdk_patches.patch_null_values(module, unset) is False
-    assert module.isoparse is patched_isoparse
+    assert module.datetime is patched_datetime
+    assert module.UUID is patched_uuid
 
 
 def test_module_with_nothing_to_patch_is_skipped():
@@ -291,13 +294,13 @@ def test_patch_models_ignores_other_packages_and_none_entries():
     sdk_patches = _load_sdk_patches()
 
     other = ModuleType("some.other.models.thing")
-    other.isoparse = lambda value: value
+    other.datetime = datetime_module
     modules = {
         "wanted.models.a": ModuleType("wanted.models.a"),
         "some.other.models.thing": other,
         "wanted.models.stale": None,
     }
-    modules["wanted.models.a"].isoparse = lambda value: value
+    modules["wanted.models.a"].datetime = datetime_module
 
     patched = sdk_patches.patch_models("wanted.models", object(), modules)
 
