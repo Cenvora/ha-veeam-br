@@ -18,6 +18,9 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST
+from homeassistant.core import callback
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DEVICE_NAME_PREFIX, DOMAIN
 
@@ -38,14 +41,14 @@ def device_name(kind: str, name: str | None) -> str:
     return f"{DEVICE_NAME_PREFIX} {kind} {name}"
 
 
-def _device(identifier: str, name: str, model: str) -> dict[str, Any]:
-    return {
-        "identifiers": {(DOMAIN, identifier)},
-        "name": name,
-        "manufacturer": MANUFACTURER,
+def _device(identifier: str, name: str, model: str) -> DeviceInfo:
+    return DeviceInfo(
+        identifiers={(DOMAIN, identifier)},
+        name=name,
+        manufacturer=MANUFACTURER,
         # The dashboard strategy groups devices by model, so these strings are stable
-        "model": model,
-    }
+        model=model,
+    )
 
 
 def server_label(entry: ConfigEntry, data: dict[str, Any] | None) -> str:
@@ -61,11 +64,11 @@ def server_label(entry: ConfigEntry, data: dict[str, Any] | None) -> str:
     return str(entry.data.get(CONF_HOST, "Unknown"))
 
 
-def job_device_info(job_id: str, job_name: str) -> dict[str, Any]:
+def job_device_info(job_id: str, job_name: str) -> DeviceInfo:
     return _device(f"job_{job_id}", device_name("Job", job_name), "Backup Job")
 
 
-def repository_device_info(repo_id: str, repo_name: str) -> dict[str, Any]:
+def repository_device_info(repo_id: str, repo_name: str) -> DeviceInfo:
     return _device(
         f"repository_{repo_id}",
         device_name("Repository", repo_name),
@@ -73,19 +76,19 @@ def repository_device_info(repo_id: str, repo_name: str) -> dict[str, Any]:
     )
 
 
-def sobr_device_info(sobr_id: str, sobr_name: str) -> dict[str, Any]:
+def sobr_device_info(sobr_id: str, sobr_name: str) -> DeviceInfo:
     return _device(f"sobr_{sobr_id}", device_name("SOBR", sobr_name), "Scale-Out Backup Repository")
 
 
-def proxy_device_info(proxy_id: str, proxy_name: str) -> dict[str, Any]:
+def proxy_device_info(proxy_id: str, proxy_name: str) -> DeviceInfo:
     return _device(f"proxy_{proxy_id}", device_name("Proxy", proxy_name), "Backup Proxy")
 
 
-def wan_device_info(wan_id: str, wan_name: str) -> dict[str, Any]:
+def wan_device_info(wan_id: str, wan_name: str) -> DeviceInfo:
     return _device(f"wan_{wan_id}", device_name("WAN Accelerator", wan_name), "WAN Accelerator")
 
 
-def server_device_info(entry: ConfigEntry, data: dict[str, Any] | None) -> dict[str, Any]:
+def server_device_info(entry: ConfigEntry, data: dict[str, Any] | None) -> DeviceInfo:
     return _device(
         f"server_{entry.entry_id}",
         device_name("Server", server_label(entry, data)),
@@ -93,7 +96,7 @@ def server_device_info(entry: ConfigEntry, data: dict[str, Any] | None) -> dict[
     )
 
 
-def license_device_info(entry: ConfigEntry, data: dict[str, Any] | None) -> dict[str, Any]:
+def license_device_info(entry: ConfigEntry, data: dict[str, Any] | None) -> DeviceInfo:
     # Named after the server, so a second server's license device is told apart (#82)
     return _device(
         f"license_{entry.entry_id}",
@@ -102,7 +105,7 @@ def license_device_info(entry: ConfigEntry, data: dict[str, Any] | None) -> dict
     )
 
 
-def ha_cluster_device_info(entry: ConfigEntry, data: dict[str, Any] | None) -> dict[str, Any]:
+def ha_cluster_device_info(entry: ConfigEntry, data: dict[str, Any] | None) -> DeviceInfo:
     cluster = (data or {}).get("ha_cluster") or {}
     name = cluster.get("name")
     if not name or name == "HA Cluster":
@@ -114,7 +117,7 @@ def ha_cluster_device_info(entry: ConfigEntry, data: dict[str, Any] | None) -> d
     )
 
 
-def security_device_info(entry: ConfigEntry, data: dict[str, Any] | None) -> dict[str, Any]:
+def security_device_info(entry: ConfigEntry, data: dict[str, Any] | None) -> DeviceInfo:
     """Malware detection, one per server."""
     return _device(
         f"security_{entry.entry_id}",
@@ -135,3 +138,25 @@ def endpoint_ok(data: dict[str, Any] | None, key: str) -> bool:
     if not isinstance(fetch_ok, dict):
         return True
     return bool(fetch_ok.get(key, True))
+
+
+class VeeamEntity(CoordinatorEntity):
+    """An entity whose state is copied from the coordinator data into its _attr_ values.
+
+    Home Assistant caches entity attributes and reads them from _attr_, so each entity
+    recomputes its values once per coordinator update instead of on every read.
+    """
+
+    def _update_attrs(self) -> None:
+        """Set the _attr_ values from the current coordinator data; entities extend this."""
+
+    async def async_added_to_hass(self) -> None:
+        """Compute the first values before Home Assistant writes the initial state."""
+        await super().async_added_to_hass()
+        self._update_attrs()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Recompute the values, then write the state."""
+        self._update_attrs()
+        super()._handle_coordinator_update()

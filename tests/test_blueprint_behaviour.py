@@ -13,12 +13,12 @@ import shutil
 
 import pytest
 
-pytest.importorskip("pytest_homeassistant_custom_component")
+pytest.importorskip("pytest_homeassistant")
 
 from homeassistant.core import HomeAssistant  # noqa: E402
 from homeassistant.helpers import device_registry as dr, entity_registry as er  # noqa: E402
 from homeassistant.setup import async_setup_component  # noqa: E402
-from pytest_homeassistant_custom_component.common import (  # noqa: E402
+from pytest_homeassistant.common import (  # noqa: E402
     MockConfigEntry,
     async_mock_service,
 )

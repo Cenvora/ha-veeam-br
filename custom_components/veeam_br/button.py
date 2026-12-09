@@ -11,8 +11,8 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
     API_VERSIONS,
@@ -35,6 +35,7 @@ from .const import (
 )
 from .display import describe_error
 from .entity import (
+    VeeamEntity,
     endpoint_ok,
     ha_cluster_device_info,
     job_device_info,
@@ -302,7 +303,7 @@ async def async_setup_entry(
     entry.async_on_unload(coordinator.async_add_listener(_sync_entities))
 
 
-class VeeamButtonBase(CoordinatorEntity, ButtonEntity):
+class VeeamButtonBase(VeeamEntity, ButtonEntity):
     """Shared press handling: every button runs one operation and reports its outcome."""
 
     _attr_has_entity_name = True
@@ -382,16 +383,13 @@ class VeeamRepositoryRescanButton(VeeamButtonBase):
         self._repo_name = repository_data.get("name", "Unknown Repository")
         self._attr_unique_id = f"{config_entry.entry_id}_repository_{self._repo_id}_rescan"
         self._attr_name = "Rescan"
+        self._attr_device_info = self._device_info()
 
-    @property
-    def device_info(self):
+    def _device_info(self) -> DeviceInfo:
         """Return device info for this repository."""
         return repository_device_info(self._repo_id, self._repo_name)
 
-    @property
-    def icon(self) -> str:
-        """Return the icon for the button."""
-        return "mdi:magnify-scan"
+    _attr_icon = "mdi:magnify-scan"
 
     async def async_press(self) -> None:
         """Ask the server to rescan this repository, then refresh."""
@@ -429,9 +427,9 @@ class VeeamSOBRExtentButtonBase(VeeamButtonBase):
         self._sobr_name = sobr_data.get("name", "Unknown SOBR")
         self._extent_id = extent_data.get("id")
         self._extent_name = extent_data.get("name", "Unknown Extent")
+        self._attr_device_info = self._device_info()
 
-    @property
-    def device_info(self):
+    def _device_info(self) -> DeviceInfo:
         """Return device info for this SOBR."""
         return sobr_device_info(self._sobr_id, self._sobr_name)
 
@@ -469,10 +467,7 @@ class VeeamSOBRExtentEnableSealedModeButton(VeeamSOBRExtentButtonBase):
         )
         self._attr_name = f"{self._extent_name} Enable Sealed Mode"
 
-    @property
-    def icon(self) -> str:
-        """Return the icon for the button."""
-        return "mdi:lock-check"
+    _attr_icon = "mdi:lock-check"
 
 
 class VeeamSOBRExtentDisableSealedModeButton(VeeamSOBRExtentButtonBase):
@@ -490,10 +485,7 @@ class VeeamSOBRExtentDisableSealedModeButton(VeeamSOBRExtentButtonBase):
         )
         self._attr_name = f"{self._extent_name} Disable Sealed Mode"
 
-    @property
-    def icon(self) -> str:
-        """Return the icon for the button."""
-        return "mdi:lock-open"
+    _attr_icon = "mdi:lock-open"
 
 
 class VeeamSOBRExtentEnableMaintenanceModeButton(VeeamSOBRExtentButtonBase):
@@ -511,10 +503,7 @@ class VeeamSOBRExtentEnableMaintenanceModeButton(VeeamSOBRExtentButtonBase):
         )
         self._attr_name = f"{self._extent_name} Enable Maintenance Mode"
 
-    @property
-    def icon(self) -> str:
-        """Return the icon for the button."""
-        return "mdi:tools"
+    _attr_icon = "mdi:tools"
 
 
 class VeeamSOBRExtentDisableMaintenanceModeButton(VeeamSOBRExtentButtonBase):
@@ -532,10 +521,7 @@ class VeeamSOBRExtentDisableMaintenanceModeButton(VeeamSOBRExtentButtonBase):
         )
         self._attr_name = f"{self._extent_name} Disable Maintenance Mode"
 
-    @property
-    def icon(self) -> str:
-        """Return the icon for the button."""
-        return "mdi:close-circle-outline"
+    _attr_icon = "mdi:close-circle-outline"
 
 
 # ===========================
@@ -553,9 +539,9 @@ class VeeamJobButtonBase(VeeamButtonBase):
         super().__init__(coordinator, config_entry, veeam_client)
         self._job_id = job_data.get("id")
         self._job_name = job_data.get("name", "Unknown Job")
+        self._attr_device_info = self._device_info()
 
-    @property
-    def device_info(self):
+    def _device_info(self) -> DeviceInfo:
         """Return device info for this job."""
         return job_device_info(self._job_id, self._job_name)
 
@@ -578,10 +564,7 @@ class VeeamJobStartButton(VeeamJobButtonBase):
         self._attr_unique_id = f"{config_entry.entry_id}_job_{self._job_id}_start"
         self._attr_name = "Start"
 
-    @property
-    def icon(self) -> str:
-        """Return the icon for the button."""
-        return "mdi:play"
+    _attr_icon = "mdi:play"
 
     async def async_press(self) -> None:
         """Handle the button press to start the job."""
@@ -600,10 +583,7 @@ class VeeamJobStopButton(VeeamJobButtonBase):
         self._attr_unique_id = f"{config_entry.entry_id}_job_{self._job_id}_stop"
         self._attr_name = "Stop"
 
-    @property
-    def icon(self) -> str:
-        """Return the icon for the button."""
-        return "mdi:stop"
+    _attr_icon = "mdi:stop"
 
     async def async_press(self) -> None:
         """Handle the button press to stop the job."""
@@ -621,10 +601,7 @@ class VeeamJobRetryButton(VeeamJobButtonBase):
         self._attr_unique_id = f"{config_entry.entry_id}_job_{self._job_id}_retry"
         self._attr_name = "Retry"
 
-    @property
-    def icon(self) -> str:
-        """Return the icon for the button."""
-        return "mdi:refresh"
+    _attr_icon = "mdi:refresh"
 
     async def async_press(self) -> None:
         """Handle the button press to retry the job."""
@@ -644,10 +621,7 @@ class VeeamJobEnableButton(VeeamJobButtonBase):
         self._attr_unique_id = f"{config_entry.entry_id}_job_{self._job_id}_enable"
         self._attr_name = "Enable"
 
-    @property
-    def icon(self) -> str:
-        """Return the icon for the button."""
-        return "mdi:check-circle-outline"
+    _attr_icon = "mdi:check-circle-outline"
 
     async def async_press(self) -> None:
         """Handle the button press to enable the job."""
@@ -663,10 +637,7 @@ class VeeamJobDisableButton(VeeamJobButtonBase):
         self._attr_unique_id = f"{config_entry.entry_id}_job_{self._job_id}_disable"
         self._attr_name = "Disable"
 
-    @property
-    def icon(self) -> str:
-        """Return the icon for the button."""
-        return "mdi:cancel"
+    _attr_icon = "mdi:cancel"
 
     async def async_press(self) -> None:
         """Handle the button press to disable the job."""
@@ -686,6 +657,10 @@ class VeeamJobDisableButton(VeeamJobButtonBase):
 class VeeamHAClusterButtonBase(VeeamButtonBase):
     """Base class for HA cluster buttons."""
 
+    def __init__(self, coordinator, config_entry, veeam_client):
+        super().__init__(coordinator, config_entry, veeam_client)
+        self._attr_device_info = self._device_info()
+
     def _cluster(self) -> dict | None:
         """Get HA cluster data from coordinator data."""
         return self.coordinator.data.get("ha_cluster") if self.coordinator.data else None
@@ -701,8 +676,7 @@ class VeeamHAClusterButtonBase(VeeamButtonBase):
         )
         return super().available and not in_progress
 
-    @property
-    def device_info(self):
+    def _device_info(self) -> DeviceInfo:
         """Return device info for the HA cluster."""
         return ha_cluster_device_info(self._config_entry, self.coordinator.data)
 
@@ -716,10 +690,7 @@ class VeeamHAClusterSwitchoverButton(VeeamHAClusterButtonBase):
         self._attr_unique_id = f"{config_entry.entry_id}_ha_cluster_switchover"
         self._attr_name = "Switchover"
 
-    @property
-    def icon(self) -> str:
-        """Return the icon for the button."""
-        return "mdi:swap-horizontal"
+    _attr_icon = "mdi:swap-horizontal"
 
     async def async_press(self) -> None:
         """Handle the button press to switch the cluster over."""
@@ -761,10 +732,7 @@ class VeeamHAClusterFailoverButton(VeeamHAClusterButtonBase):
         self._attr_unique_id = f"{config_entry.entry_id}_ha_cluster_failover"
         self._attr_name = "Failover"
 
-    @property
-    def icon(self) -> str:
-        """Return the icon for the button."""
-        return "mdi:alert-octagon"
+    _attr_icon = "mdi:alert-octagon"
 
     async def async_press(self) -> None:
         """Handle the button press to fail the cluster over."""
@@ -795,6 +763,7 @@ class VeeamProxyButtonBase(VeeamButtonBase):
         super().__init__(coordinator, config_entry, veeam_client)
         self._proxy_id = proxy_data.get("id")
         self._proxy_name = proxy_data.get("name", "Unknown")
+        self._attr_device_info = self._device_info()
 
     def _proxy(self) -> dict | None:
         if not self.coordinator.data:
@@ -808,8 +777,7 @@ class VeeamProxyButtonBase(VeeamButtonBase):
     def available(self) -> bool:
         return super().available and self._proxy() is not None
 
-    @property
-    def device_info(self):
+    def _device_info(self) -> DeviceInfo:
         """Return device info for this proxy."""
         return proxy_device_info(self._proxy_id, self._proxy_name)
 
@@ -828,9 +796,7 @@ class VeeamProxyEnableButton(VeeamProxyButtonBase):
         self._attr_unique_id = f"{config_entry.entry_id}_proxy_{self._proxy_id}_enable"
         self._attr_name = "Enable"
 
-    @property
-    def icon(self) -> str:
-        return "mdi:play"
+    _attr_icon = "mdi:play"
 
     async def async_press(self) -> None:
         """Handle the button press to enable the proxy."""
@@ -845,9 +811,7 @@ class VeeamProxyDisableButton(VeeamProxyButtonBase):
         self._attr_unique_id = f"{config_entry.entry_id}_proxy_{self._proxy_id}_disable"
         self._attr_name = "Disable"
 
-    @property
-    def icon(self) -> str:
-        return "mdi:pause"
+    _attr_icon = "mdi:pause"
 
     async def async_press(self) -> None:
         """Handle the button press to disable the proxy."""
@@ -866,6 +830,7 @@ class VeeamRunSecurityAnalyzerButton(VeeamButtonBase):
         super().__init__(coordinator, config_entry, veeam_client)
         self._attr_unique_id = f"{config_entry.entry_id}_security_run_analyzer"
         self._attr_name = "Run Security Analyzer"
+        self._attr_device_info = self._device_info()
 
     def _analyzer(self) -> dict | None:
         return self.coordinator.data.get("security_analyzer") if self.coordinator.data else None
@@ -882,13 +847,10 @@ class VeeamRunSecurityAnalyzerButton(VeeamButtonBase):
             and not is_running(analyzer.get("last_run"))
         )
 
-    @property
-    def device_info(self):
+    def _device_info(self) -> DeviceInfo:
         return security_device_info(self._config_entry, self.coordinator.data)
 
-    @property
-    def icon(self) -> str:
-        return "mdi:shield-search"
+    _attr_icon = "mdi:shield-search"
 
     async def async_press(self) -> None:
         await self._async_run(

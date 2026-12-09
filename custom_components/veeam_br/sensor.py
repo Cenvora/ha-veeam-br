@@ -9,6 +9,7 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, Sen
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -24,6 +25,7 @@ from .const import (
     configured_api_version,
 )
 from .entity import (
+    VeeamEntity,
     endpoint_ok,
     ha_cluster_device_info,
     job_device_info,
@@ -364,8 +366,7 @@ class VeeamLicenseMixin:
             and self._license_info() is not None
         )
 
-    @property
-    def device_info(self):
+    def _device_info(self) -> DeviceInfo:
         """Return device info for the Veeam license."""
         return license_device_info(self._config_entry, self.coordinator.data)
 
@@ -406,8 +407,7 @@ class VeeamRepositoryMixin:
             return False
         return not self._needs_state or bool(repo.get("has_state", True))
 
-    @property
-    def device_info(self):
+    def _device_info(self) -> DeviceInfo:
         """Return device info for this repository."""
         return repository_device_info(self._repo_id, self._repo_name)
 
@@ -417,7 +417,7 @@ class VeeamRepositoryMixin:
 # ===========================
 
 
-class VeeamJobBaseSensor(CoordinatorEntity, SensorEntity):
+class VeeamJobBaseSensor(VeeamEntity, SensorEntity):
     """Base class for Veeam Job sensors."""
 
     _attr_has_entity_name = True
@@ -427,6 +427,7 @@ class VeeamJobBaseSensor(CoordinatorEntity, SensorEntity):
         self._config_entry = config_entry
         self._job_id = job_data.get("id")
         self._job_name = job_data.get("name", "Unknown Job")
+        self._attr_device_info = self._device_info()
 
     def _job(self) -> dict[str, Any] | None:
         if not self.coordinator.data:
@@ -445,8 +446,7 @@ class VeeamJobBaseSensor(CoordinatorEntity, SensorEntity):
             and self._job() is not None
         )
 
-    @property
-    def device_info(self):
+    def _device_info(self) -> DeviceInfo:
         """Return device info for this job."""
         return job_device_info(self._job_id, self._job_name)
 
@@ -459,8 +459,7 @@ class VeeamJobStatusSensor(VeeamJobBaseSensor):
         self._attr_unique_id = f"{config_entry.entry_id}_job_{self._job_id}_status"
         self._attr_name = "Status"
 
-    @property
-    def native_value(self) -> str | None:
+    def _compute_native_value(self) -> str | None:
         job = self._job()
         if not job:
             return None
@@ -470,8 +469,7 @@ class VeeamJobStatusSensor(VeeamJobBaseSensor):
         last_result = job.get("last_result", "").lower()
         return last_result if last_result else "unknown"
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         state = self.native_value
         if state == "running":
             return "mdi:backup-restore"
@@ -483,11 +481,16 @@ class VeeamJobStatusSensor(VeeamJobBaseSensor):
             return "mdi:close-circle"
         return "mdi:cloud-sync"
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         """The unprettified API value, for automations that match exactly."""
         data = self._job()
         return {"raw_value": data.get("status_raw") if data else None}
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_icon = self._compute_icon()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
 class VeeamJobTypeSensor(VeeamJobBaseSensor):
@@ -499,20 +502,21 @@ class VeeamJobTypeSensor(VeeamJobBaseSensor):
         self._attr_name = "Type"
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    @property
-    def native_value(self) -> str | None:
+    def _compute_native_value(self) -> str | None:
         job = self._job()
         return job.get("type") if job else None
 
-    @property
-    def icon(self) -> str:
-        return "mdi:file-tree"
+    _attr_icon = "mdi:file-tree"
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         """The unprettified API value, for automations that match exactly."""
         data = self._job()
         return {"raw_value": data.get("type_raw") if data else None}
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
 class VeeamJobTargetSensor(VeeamJobBaseSensor):
@@ -528,19 +532,15 @@ class VeeamJobTargetSensor(VeeamJobBaseSensor):
         self._attr_name = "Target"
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    @property
-    def native_value(self) -> str | None:
+    def _compute_native_value(self) -> str | None:
         job = self._job()
         if not job:
             return None
         return job.get("target_name") or job.get("repository_name")
 
-    @property
-    def icon(self) -> str:
-        return "mdi:target"
+    _attr_icon = "mdi:target"
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         job = self._job() or {}
         if job.get("target_name"):
             source = "target"
@@ -554,6 +554,11 @@ class VeeamJobTargetSensor(VeeamJobBaseSensor):
             "repository_id": job.get("repository_id"),
         }
 
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
+
 
 class VeeamJobLastRunSensor(VeeamJobBaseSensor):
     """Sensor for Veeam Job Last Run."""
@@ -564,14 +569,15 @@ class VeeamJobLastRunSensor(VeeamJobBaseSensor):
         self._attr_name = "Last Run"
         self._attr_device_class = SensorDeviceClass.TIMESTAMP
 
-    @property
-    def native_value(self):
+    def _compute_native_value(self):
         job = self._job()
         return job.get("last_run") if job else None
 
-    @property
-    def icon(self) -> str:
-        return "mdi:clock-start"
+    _attr_icon = "mdi:clock-start"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
 
 
 class VeeamJobNextRunSensor(VeeamJobBaseSensor):
@@ -583,14 +589,15 @@ class VeeamJobNextRunSensor(VeeamJobBaseSensor):
         self._attr_name = "Next Run"
         self._attr_device_class = SensorDeviceClass.TIMESTAMP
 
-    @property
-    def native_value(self):
+    def _compute_native_value(self):
         job = self._job()
         return job.get("next_run") if job else None
 
-    @property
-    def icon(self) -> str:
-        return "mdi:clock-end"
+    _attr_icon = "mdi:clock-end"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
 
 
 class VeeamJobLastResultSensor(VeeamJobBaseSensor):
@@ -602,16 +609,14 @@ class VeeamJobLastResultSensor(VeeamJobBaseSensor):
         self._attr_name = "Last Result"
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    @property
-    def native_value(self) -> str | None:
+    def _compute_native_value(self) -> str | None:
         job = self._job()
         if not job:
             return None
         last_result = job.get("last_result", "").lower()
         return last_result if last_result else "unknown"
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         state = self.native_value
         if state == "success":
             return "mdi:check-circle"
@@ -625,14 +630,19 @@ class VeeamJobLastResultSensor(VeeamJobBaseSensor):
     # SERVER INFO SENSORS (single device)
     # ===========================
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         """The unprettified API value, for automations that match exactly."""
         data = self._job()
         return {"raw_value": data.get("last_result_raw") if data else None}
 
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_icon = self._compute_icon()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
-class VeeamServerBaseSensor(CoordinatorEntity, SensorEntity):
+
+class VeeamServerBaseSensor(VeeamEntity, SensorEntity):
     """Base class for Veeam Server Info sensors."""
 
     _attr_has_entity_name = True
@@ -640,6 +650,7 @@ class VeeamServerBaseSensor(CoordinatorEntity, SensorEntity):
     def __init__(self, coordinator, config_entry):
         super().__init__(coordinator)
         self._config_entry = config_entry
+        self._attr_device_info = self._device_info()
 
     def _server_info(self) -> dict[str, Any] | None:
         return self.coordinator.data.get("server_info") if self.coordinator.data else None
@@ -651,8 +662,7 @@ class VeeamServerBaseSensor(CoordinatorEntity, SensorEntity):
             self.coordinator.data, "server_info"
         )
 
-    @property
-    def device_info(self):
+    def _device_info(self) -> DeviceInfo:
         """Return device info for the Veeam server."""
         return server_device_info(self._config_entry, self.coordinator.data)
 
@@ -666,14 +676,15 @@ class VeeamServerBuildVersionSensor(VeeamServerBaseSensor):
         self._attr_name = "Build Version"
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    @property
-    def native_value(self) -> str | None:
+    def _compute_native_value(self) -> str | None:
         server_info = self._server_info()
         return server_info.get("build_version") if server_info else None
 
-    @property
-    def icon(self) -> str:
-        return "mdi:tag"
+    _attr_icon = "mdi:tag"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
 
 
 class VeeamServerNameSensor(VeeamServerBaseSensor):
@@ -685,14 +696,15 @@ class VeeamServerNameSensor(VeeamServerBaseSensor):
         self._attr_name = "Server Name"
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    @property
-    def native_value(self) -> str | None:
+    def _compute_native_value(self) -> str | None:
         server_info = self._server_info()
         return server_info.get("name") if server_info else None
 
-    @property
-    def icon(self) -> str:
-        return "mdi:server"
+    _attr_icon = "mdi:server"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
 
 
 class VeeamServerPlatformSensor(VeeamServerBaseSensor):
@@ -704,14 +716,15 @@ class VeeamServerPlatformSensor(VeeamServerBaseSensor):
         self._attr_name = "Platform"
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    @property
-    def native_value(self) -> str | None:
+    def _compute_native_value(self) -> str | None:
         server_info = self._server_info()
         return server_info.get("platform") if server_info else None
 
-    @property
-    def icon(self) -> str:
-        return "mdi:desktop-tower"
+    _attr_icon = "mdi:desktop-tower"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
 
 
 class VeeamServerDatabaseVendorSensor(VeeamServerBaseSensor):
@@ -723,14 +736,15 @@ class VeeamServerDatabaseVendorSensor(VeeamServerBaseSensor):
         self._attr_name = "Database Vendor"
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    @property
-    def native_value(self) -> str | None:
+    def _compute_native_value(self) -> str | None:
         server_info = self._server_info()
         return server_info.get("database_vendor") if server_info else None
 
-    @property
-    def icon(self) -> str:
-        return "mdi:database"
+    _attr_icon = "mdi:database"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
 
 
 class VeeamServerSQLEditionSensor(VeeamServerBaseSensor):
@@ -742,14 +756,15 @@ class VeeamServerSQLEditionSensor(VeeamServerBaseSensor):
         self._attr_name = "SQL Server Edition"
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    @property
-    def native_value(self) -> str | None:
+    def _compute_native_value(self) -> str | None:
         server_info = self._server_info()
         return server_info.get("sql_server_edition") if server_info else None
 
-    @property
-    def icon(self) -> str:
-        return "mdi:database-settings"
+    _attr_icon = "mdi:database-settings"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
 
 
 class VeeamServerSQLVersionSensor(VeeamServerBaseSensor):
@@ -761,14 +776,15 @@ class VeeamServerSQLVersionSensor(VeeamServerBaseSensor):
         self._attr_name = "SQL Server Version"
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    @property
-    def native_value(self) -> str | None:
+    def _compute_native_value(self) -> str | None:
         server_info = self._server_info()
         return server_info.get("sql_server_version") if server_info else None
 
-    @property
-    def icon(self) -> str:
-        return "mdi:database-check"
+    _attr_icon = "mdi:database-check"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
 
 
 class VeeamServerLastSuccessfulPollSensor(VeeamServerBaseSensor):
@@ -786,19 +802,20 @@ class VeeamServerLastSuccessfulPollSensor(VeeamServerBaseSensor):
         """Most useful exactly when polling fails, so it stays available then."""
         return self.coordinator.data is not None
 
-    @property
-    def native_value(self):
+    def _compute_native_value(self):
         if not self.coordinator.data:
             return None
         diagnostics = self.coordinator.data.get("diagnostics")
         return diagnostics.get("last_successful_poll") if diagnostics else None
 
-    @property
-    def icon(self) -> str:
-        return "mdi:clock-check"
+    _attr_icon = "mdi:clock-check"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
 
 
-class VeeamLicenseBaseSensor(VeeamLicenseMixin, CoordinatorEntity, SensorEntity):
+class VeeamLicenseBaseSensor(VeeamLicenseMixin, VeeamEntity, SensorEntity):
     """Base class for Veeam License sensors."""
 
     _attr_has_entity_name = True
@@ -806,6 +823,7 @@ class VeeamLicenseBaseSensor(VeeamLicenseMixin, CoordinatorEntity, SensorEntity)
     def __init__(self, coordinator, config_entry):
         CoordinatorEntity.__init__(self, coordinator)
         VeeamLicenseMixin.__init__(self, coordinator, config_entry)
+        self._attr_device_info = self._device_info()
 
 
 class VeeamLicenseStatusSensor(VeeamLicenseBaseSensor):
@@ -816,13 +834,11 @@ class VeeamLicenseStatusSensor(VeeamLicenseBaseSensor):
         self._attr_unique_id = f"{config_entry.entry_id}_license_status"
         self._attr_name = "Status"
 
-    @property
-    def native_value(self) -> str | None:
+    def _compute_native_value(self) -> str | None:
         license_info = self._license_info()
         return license_info.get("status") if license_info else None
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         state = self.native_value
         if state and state.lower() == "valid":
             return "mdi:license"
@@ -830,11 +846,16 @@ class VeeamLicenseStatusSensor(VeeamLicenseBaseSensor):
             return "mdi:license-off"
         return "mdi:license"
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         """The unprettified API value, for automations that match exactly."""
         data = self._license_info()
         return {"raw_value": data.get("status_raw") if data else None}
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_icon = self._compute_icon()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
 class VeeamLicenseEditionSensor(VeeamLicenseBaseSensor):
@@ -846,20 +867,21 @@ class VeeamLicenseEditionSensor(VeeamLicenseBaseSensor):
         self._attr_name = "Edition"
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    @property
-    def native_value(self) -> str | None:
+    def _compute_native_value(self) -> str | None:
         license_info = self._license_info()
         return license_info.get("edition") if license_info else None
 
-    @property
-    def icon(self) -> str:
-        return "mdi:certificate"
+    _attr_icon = "mdi:certificate"
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         """The unprettified API value, for automations that match exactly."""
         data = self._license_info()
         return {"raw_value": data.get("edition_raw") if data else None}
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
 class VeeamLicenseTypeSensor(VeeamLicenseBaseSensor):
@@ -871,20 +893,21 @@ class VeeamLicenseTypeSensor(VeeamLicenseBaseSensor):
         self._attr_name = "Type"
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    @property
-    def native_value(self) -> str | None:
+    def _compute_native_value(self) -> str | None:
         license_info = self._license_info()
         return license_info.get("type") if license_info else None
 
-    @property
-    def icon(self) -> str:
-        return "mdi:file-document"
+    _attr_icon = "mdi:file-document"
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         """The unprettified API value, for automations that match exactly."""
         data = self._license_info()
         return {"raw_value": data.get("type_raw") if data else None}
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
 class VeeamLicenseExpirationSensor(VeeamLicenseBaseSensor):
@@ -896,14 +919,15 @@ class VeeamLicenseExpirationSensor(VeeamLicenseBaseSensor):
         self._attr_name = "Expiration Date"
         self._attr_device_class = SensorDeviceClass.TIMESTAMP
 
-    @property
-    def native_value(self):
+    def _compute_native_value(self):
         license_info = self._license_info()
         return license_info.get("expiration_date") if license_info else None
 
-    @property
-    def icon(self) -> str:
-        return "mdi:calendar-end"
+    _attr_icon = "mdi:calendar-end"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
 
 
 class VeeamLicenseSupportExpirationSensor(VeeamLicenseBaseSensor):
@@ -915,14 +939,15 @@ class VeeamLicenseSupportExpirationSensor(VeeamLicenseBaseSensor):
         self._attr_name = "Support Expiration Date"
         self._attr_device_class = SensorDeviceClass.TIMESTAMP
 
-    @property
-    def native_value(self):
+    def _compute_native_value(self):
         license_info = self._license_info()
         return license_info.get("support_expiration_date") if license_info else None
 
-    @property
-    def icon(self) -> str:
-        return "mdi:calendar-clock"
+    _attr_icon = "mdi:calendar-clock"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
 
 
 class VeeamLicenseLicensedToSensor(VeeamLicenseBaseSensor):
@@ -934,14 +959,15 @@ class VeeamLicenseLicensedToSensor(VeeamLicenseBaseSensor):
         self._attr_name = "Licensed To"
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    @property
-    def native_value(self) -> str | None:
+    def _compute_native_value(self) -> str | None:
         license_info = self._license_info()
         return license_info.get("licensed_to") if license_info else None
 
-    @property
-    def icon(self) -> str:
-        return "mdi:account"
+    _attr_icon = "mdi:account"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
 
 
 class VeeamLicenseSupportIDSensor(VeeamLicenseBaseSensor):
@@ -953,17 +979,18 @@ class VeeamLicenseSupportIDSensor(VeeamLicenseBaseSensor):
         self._attr_name = "Support ID"
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    @property
-    def native_value(self) -> str | None:
+    def _compute_native_value(self) -> str | None:
         license_info = self._license_info()
         return license_info.get("support_id") if license_info else None
 
-    @property
-    def icon(self) -> str:
-        return "mdi:identifier"
+    _attr_icon = "mdi:identifier"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
 
 
-class VeeamRepositoryBaseSensor(VeeamRepositoryMixin, CoordinatorEntity, SensorEntity):
+class VeeamRepositoryBaseSensor(VeeamRepositoryMixin, VeeamEntity, SensorEntity):
     """Base class for Veeam Repository sensors."""
 
     _attr_has_entity_name = True
@@ -971,6 +998,7 @@ class VeeamRepositoryBaseSensor(VeeamRepositoryMixin, CoordinatorEntity, SensorE
     def __init__(self, coordinator, config_entry, repository_data):
         CoordinatorEntity.__init__(self, coordinator)
         VeeamRepositoryMixin.__init__(self, coordinator, config_entry, repository_data)
+        self._attr_device_info = self._device_info()
 
 
 class VeeamRepositoryTypeSensor(VeeamRepositoryBaseSensor):
@@ -982,13 +1010,11 @@ class VeeamRepositoryTypeSensor(VeeamRepositoryBaseSensor):
         self._attr_name = "Type"
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    @property
-    def native_value(self) -> str | None:
+    def _compute_native_value(self) -> str | None:
         repo = self._repository()
         return repo.get("type", "unknown") if repo else None
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         repo = self._repository()
         if not repo:
             return "mdi:database"
@@ -1004,11 +1030,16 @@ class VeeamRepositoryTypeSensor(VeeamRepositoryBaseSensor):
             return "mdi:server-plus"
         return "mdi:database"
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         """The unprettified API value, for automations that match exactly."""
         data = self._repository()
         return {"raw_value": data.get("type_raw") if data else None}
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_icon = self._compute_icon()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
 class VeeamRepositoryDescriptionSensor(VeeamRepositoryBaseSensor):
@@ -1020,14 +1051,15 @@ class VeeamRepositoryDescriptionSensor(VeeamRepositoryBaseSensor):
         self._attr_name = "Description"
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    @property
-    def native_value(self) -> str | None:
+    def _compute_native_value(self) -> str | None:
         repo = self._repository()
         return repo.get("description", "") if repo else None
 
-    @property
-    def icon(self) -> str:
-        return "mdi:text"
+    _attr_icon = "mdi:text"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
 
 
 class VeeamRepositoryCapacitySensor(VeeamRepositoryBaseSensor):
@@ -1044,16 +1076,17 @@ class VeeamRepositoryCapacitySensor(VeeamRepositoryBaseSensor):
         self._attr_state_class = SensorStateClass.MEASUREMENT
         self._attr_suggested_display_precision = 2
 
-    @property
-    def native_value(self) -> float | None:
+    def _compute_native_value(self) -> float | None:
         repo = self._repository()
         if not repo:
             return None
         return repo.get("capacity_gb")
 
-    @property
-    def icon(self) -> str:
-        return "mdi:harddisk"
+    _attr_icon = "mdi:harddisk"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
 
 
 class VeeamRepositoryFreeSpaceSensor(VeeamRepositoryBaseSensor):
@@ -1070,16 +1103,17 @@ class VeeamRepositoryFreeSpaceSensor(VeeamRepositoryBaseSensor):
         self._attr_state_class = SensorStateClass.MEASUREMENT
         self._attr_suggested_display_precision = 2
 
-    @property
-    def native_value(self) -> float | None:
+    def _compute_native_value(self) -> float | None:
         repo = self._repository()
         if not repo:
             return None
         return repo.get("free_gb")
 
-    @property
-    def icon(self) -> str:
-        return "mdi:database-check"
+    _attr_icon = "mdi:database-check"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
 
 
 class VeeamRepositoryUsedSpaceSensor(VeeamRepositoryBaseSensor):
@@ -1096,16 +1130,17 @@ class VeeamRepositoryUsedSpaceSensor(VeeamRepositoryBaseSensor):
         self._attr_state_class = SensorStateClass.MEASUREMENT
         self._attr_suggested_display_precision = 2
 
-    @property
-    def native_value(self) -> float | None:
+    def _compute_native_value(self) -> float | None:
         repo = self._repository()
         if not repo:
             return None
         return repo.get("used_space_gb")
 
-    @property
-    def icon(self) -> str:
-        return "mdi:database-alert"
+    _attr_icon = "mdi:database-alert"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
 
 
 class VeeamRepositoryUsedSpacePercentSensor(VeeamRepositoryBaseSensor):
@@ -1123,8 +1158,7 @@ class VeeamRepositoryUsedSpacePercentSensor(VeeamRepositoryBaseSensor):
         self._attr_state_class = SensorStateClass.MEASUREMENT
         self._attr_suggested_display_precision = 1
 
-    @property
-    def native_value(self) -> float | None:
+    def _compute_native_value(self) -> float | None:
         repo = self._repository()
         if not repo:
             return None
@@ -1134,8 +1168,7 @@ class VeeamRepositoryUsedSpacePercentSensor(VeeamRepositoryBaseSensor):
             return round((used / capacity) * 100, 1)
         return None
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         value = self.native_value
         if value is None:
             return "mdi:percent"
@@ -1144,6 +1177,11 @@ class VeeamRepositoryUsedSpacePercentSensor(VeeamRepositoryBaseSensor):
         if value >= 75:
             return "mdi:alert"
         return "mdi:chart-arc"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_icon = self._compute_icon()
 
 
 class VeeamRepositoryImmutabilityDaysSensor(VeeamRepositoryBaseSensor):
@@ -1159,16 +1197,17 @@ class VeeamRepositoryImmutabilityDaysSensor(VeeamRepositoryBaseSensor):
         self._attr_name = "Immutability Days"
         self._attr_native_unit_of_measurement = "days"
 
-    @property
-    def native_value(self) -> int | None:
+    def _compute_native_value(self) -> int | None:
         repo = self._repository()
         if not repo:
             return None
         return repo.get("immutability_days")
 
-    @property
-    def icon(self) -> str:
-        return "mdi:calendar-lock"
+    _attr_icon = "mdi:calendar-lock"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
 
 
 class VeeamSOBRMixin:
@@ -1200,13 +1239,12 @@ class VeeamSOBRMixin:
             and self._sobr() is not None
         )
 
-    @property
-    def device_info(self):
+    def _device_info(self) -> DeviceInfo:
         """Return device info for this SOBR."""
         return sobr_device_info(self._sobr_id, self._sobr_name)
 
 
-class VeeamSOBRBaseSensor(VeeamSOBRMixin, CoordinatorEntity, SensorEntity):
+class VeeamSOBRBaseSensor(VeeamSOBRMixin, VeeamEntity, SensorEntity):
     """Base class for Veeam SOBR sensors."""
 
     _attr_has_entity_name = True
@@ -1214,6 +1252,7 @@ class VeeamSOBRBaseSensor(VeeamSOBRMixin, CoordinatorEntity, SensorEntity):
     def __init__(self, coordinator, config_entry, sobr_data):
         CoordinatorEntity.__init__(self, coordinator)
         VeeamSOBRMixin.__init__(self, coordinator, config_entry, sobr_data)
+        self._attr_device_info = self._device_info()
 
 
 class VeeamSOBRDescriptionSensor(VeeamSOBRBaseSensor):
@@ -1225,14 +1264,15 @@ class VeeamSOBRDescriptionSensor(VeeamSOBRBaseSensor):
         self._attr_name = "Description"
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    @property
-    def native_value(self) -> str | None:
+    def _compute_native_value(self) -> str | None:
         sobr = self._sobr()
         return sobr.get("description", "") if sobr else None
 
-    @property
-    def icon(self) -> str:
-        return "mdi:information"
+    _attr_icon = "mdi:information"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
 
 
 class VeeamSOBRExtentCountSensor(VeeamSOBRBaseSensor):
@@ -1244,17 +1284,18 @@ class VeeamSOBRExtentCountSensor(VeeamSOBRBaseSensor):
         self._attr_name = "Extent Count"
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    @property
-    def native_value(self) -> int | None:
+    def _compute_native_value(self) -> int | None:
         sobr = self._sobr()
         if not sobr:
             return None
         extents = sobr.get("extents", [])
         return len(extents)
 
-    @property
-    def icon(self) -> str:
-        return "mdi:counter"
+    _attr_icon = "mdi:counter"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
 
 
 # ===========================
@@ -1292,13 +1333,12 @@ class VeeamHAClusterMixin:
             and self._cluster() is not None
         )
 
-    @property
-    def device_info(self):
+    def _device_info(self) -> DeviceInfo:
         """Return device info for the HA cluster."""
         return ha_cluster_device_info(self._config_entry, self.coordinator.data)
 
 
-class VeeamHAClusterBaseSensor(VeeamHAClusterMixin, CoordinatorEntity, SensorEntity):
+class VeeamHAClusterBaseSensor(VeeamHAClusterMixin, VeeamEntity, SensorEntity):
     """Base class for HA cluster sensors."""
 
     _attr_has_entity_name = True
@@ -1306,6 +1346,7 @@ class VeeamHAClusterBaseSensor(VeeamHAClusterMixin, CoordinatorEntity, SensorEnt
     def __init__(self, coordinator, config_entry):
         CoordinatorEntity.__init__(self, coordinator)
         VeeamHAClusterMixin.__init__(self, coordinator, config_entry)
+        self._attr_device_info = self._device_info()
 
 
 class VeeamHAClusterLastOnlineSensor(VeeamHAClusterBaseSensor):
@@ -1319,14 +1360,15 @@ class VeeamHAClusterLastOnlineSensor(VeeamHAClusterBaseSensor):
         self._attr_unique_id = f"{config_entry.entry_id}_ha_cluster_last_online"
         self._attr_name = "Last Online"
 
-    @property
-    def native_value(self):
+    def _compute_native_value(self):
         cluster = self._cluster()
         return cluster.get("last_online_time") if cluster else None
 
-    @property
-    def icon(self) -> str:
-        return "mdi:clock-check"
+    _attr_icon = "mdi:clock-check"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
 
 
 class VeeamHAClusterEndpointSensor(VeeamHAClusterBaseSensor):
@@ -1339,13 +1381,11 @@ class VeeamHAClusterEndpointSensor(VeeamHAClusterBaseSensor):
         self._attr_unique_id = f"{config_entry.entry_id}_ha_cluster_endpoint"
         self._attr_name = "Cluster Endpoint"
 
-    @property
-    def native_value(self) -> str | None:
+    def _compute_native_value(self) -> str | None:
         cluster = self._cluster()
         return cluster.get("cluster_endpoint") if cluster else None
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         cluster = self._cluster() or {}
         return {
             "dns_name": cluster.get("cluster_dns_name"),
@@ -1353,9 +1393,12 @@ class VeeamHAClusterEndpointSensor(VeeamHAClusterBaseSensor):
             "endpoint_migration_in_progress": cluster.get("is_endpoint_migration_in_progress"),
         }
 
-    @property
-    def icon(self) -> str:
-        return "mdi:ip-network"
+    _attr_icon = "mdi:ip-network"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
 class VeeamHAClusterNodeSensorBase(VeeamHAClusterBaseSensor):
@@ -1382,13 +1425,11 @@ class VeeamHAClusterNodeStateSensor(VeeamHAClusterNodeSensorBase):
         self._attr_unique_id = f"{config_entry.entry_id}_ha_cluster_{node_key}_state"
         self._attr_name = f"{node_label} Node State"
 
-    @property
-    def native_value(self) -> str | None:
+    def _compute_native_value(self) -> str | None:
         node = self._node_data()
         return node.get("state") if node else None
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         node = self._node_data() or {}
         return {
             "name": node.get("name"),
@@ -1399,8 +1440,7 @@ class VeeamHAClusterNodeStateSensor(VeeamHAClusterNodeSensorBase):
             "external_endpoint": node.get("external_endpoint"),
         }
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         state = (self.native_value or "").lower()
         if state in ("running", "streaming"):
             return "mdi:database-check"
@@ -1409,6 +1449,12 @@ class VeeamHAClusterNodeStateSensor(VeeamHAClusterNodeSensorBase):
         if state == "stopped":
             return "mdi:database-off"
         return "mdi:database-clock"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_icon = self._compute_icon()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
 class VeeamHAClusterNodeRoleSensor(VeeamHAClusterNodeSensorBase):
@@ -1421,15 +1467,18 @@ class VeeamHAClusterNodeRoleSensor(VeeamHAClusterNodeSensorBase):
         self._attr_unique_id = f"{config_entry.entry_id}_ha_cluster_{node_key}_role"
         self._attr_name = f"{node_label} Node Role"
 
-    @property
-    def native_value(self) -> str | None:
+    def _compute_native_value(self) -> str | None:
         node = self._node_data()
         return node.get("role") if node else None
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         leader = (self.native_value or "").lower() == "leader"
         return "mdi:crown" if leader else "mdi:account-group"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_icon = self._compute_icon()
 
 
 class VeeamHAClusterNodeLagSensor(VeeamHAClusterNodeSensorBase):
@@ -1443,15 +1492,16 @@ class VeeamHAClusterNodeLagSensor(VeeamHAClusterNodeSensorBase):
         self._attr_unique_id = f"{config_entry.entry_id}_ha_cluster_{node_key}_lag"
         self._attr_name = f"{node_label} Node Lag"
 
-    @property
-    def native_value(self) -> int | float | None:
+    def _compute_native_value(self) -> int | float | None:
         node = self._node_data()
         lag = node.get("lag_mb") if node else None
         return lag if isinstance(lag, (int, float)) else None
 
-    @property
-    def icon(self) -> str:
-        return "mdi:timer-sand"
+    _attr_icon = "mdi:timer-sand"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
 
 
 # ===========================
@@ -1473,13 +1523,11 @@ class VeeamLicenseInstancesLicensedSensor(VeeamLicenseBaseSensor):
         self._attr_unique_id = f"{config_entry.entry_id}_license_instances_licensed"
         self._attr_name = "Instances Licensed"
 
-    @property
-    def native_value(self):
+    def _compute_native_value(self):
         license_info = self._license_info()
         return license_info.get("instances_licensed") if license_info else None
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         license_info = self._license_info() or {}
         return {
             "package": license_info.get("package"),
@@ -1487,9 +1535,12 @@ class VeeamLicenseInstancesLicensedSensor(VeeamLicenseBaseSensor):
             "rental_instances": license_info.get("instances_rental"),
         }
 
-    @property
-    def icon(self) -> str:
-        return "mdi:counter"
+    _attr_icon = "mdi:counter"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
 class VeeamLicenseInstancesUsedSensor(VeeamLicenseBaseSensor):
@@ -1503,13 +1554,11 @@ class VeeamLicenseInstancesUsedSensor(VeeamLicenseBaseSensor):
         self._attr_unique_id = f"{config_entry.entry_id}_license_instances_used"
         self._attr_name = "Instances Used"
 
-    @property
-    def native_value(self):
+    def _compute_native_value(self):
         license_info = self._license_info()
         return license_info.get("instances_used") if license_info else None
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         """The per-type breakdown, which is small and stable.
 
         The full workload list is deliberately not exposed: a large estate has thousands of
@@ -1524,9 +1573,12 @@ class VeeamLicenseInstancesUsedSensor(VeeamLicenseBaseSensor):
             attributes[name] = item.get("used")
         return attributes
 
-    @property
-    def icon(self) -> str:
-        return "mdi:counter"
+    _attr_icon = "mdi:counter"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
 class VeeamLicenseInstancesUsedPercentSensor(VeeamLicenseBaseSensor):
@@ -1541,13 +1593,11 @@ class VeeamLicenseInstancesUsedPercentSensor(VeeamLicenseBaseSensor):
         self._attr_unique_id = f"{config_entry.entry_id}_license_instances_used_percent"
         self._attr_name = "Instances Used Percentage"
 
-    @property
-    def native_value(self):
+    def _compute_native_value(self):
         license_info = self._license_info()
         return license_info.get("instances_used_percent") if license_info else None
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         value = self.native_value
         if value is None:
             return "mdi:gauge"
@@ -1556,6 +1606,11 @@ class VeeamLicenseInstancesUsedPercentSensor(VeeamLicenseBaseSensor):
         if value >= 70:
             return "mdi:gauge-low"
         return "mdi:gauge"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_icon = self._compute_icon()
 
 
 # ===========================
@@ -1595,13 +1650,12 @@ class VeeamProxyMixin:
             and self._proxy() is not None
         )
 
-    @property
-    def device_info(self):
+    def _device_info(self) -> DeviceInfo:
         """Return device info for this proxy."""
         return proxy_device_info(self._proxy_id, self._proxy_name)
 
 
-class VeeamProxyBaseSensor(VeeamProxyMixin, CoordinatorEntity, SensorEntity):
+class VeeamProxyBaseSensor(VeeamProxyMixin, VeeamEntity, SensorEntity):
     """Base class for proxy sensors."""
 
     _attr_has_entity_name = True
@@ -1609,6 +1663,7 @@ class VeeamProxyBaseSensor(VeeamProxyMixin, CoordinatorEntity, SensorEntity):
     def __init__(self, coordinator, config_entry, proxy_data):
         CoordinatorEntity.__init__(self, coordinator)
         VeeamProxyMixin.__init__(self, coordinator, config_entry, proxy_data)
+        self._attr_device_info = self._device_info()
 
 
 class VeeamProxyTypeSensor(VeeamProxyBaseSensor):
@@ -1621,13 +1676,11 @@ class VeeamProxyTypeSensor(VeeamProxyBaseSensor):
         self._attr_unique_id = f"{config_entry.entry_id}_proxy_{self._proxy_id}_type"
         self._attr_name = "Type"
 
-    @property
-    def native_value(self) -> str | None:
+    def _compute_native_value(self) -> str | None:
         proxy = self._proxy()
         return proxy.get("type") if proxy else None
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         proxy = self._proxy() or {}
         return {
             "raw_value": proxy.get("type_raw"),
@@ -1635,9 +1688,12 @@ class VeeamProxyTypeSensor(VeeamProxyBaseSensor):
             "description": proxy.get("description"),
         }
 
-    @property
-    def icon(self) -> str:
-        return "mdi:transit-connection-variant"
+    _attr_icon = "mdi:transit-connection-variant"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
 # ===========================
@@ -1674,13 +1730,12 @@ class VeeamWanAcceleratorMixin:
             and self._accelerator() is not None
         )
 
-    @property
-    def device_info(self):
+    def _device_info(self) -> DeviceInfo:
         """Return device info for this WAN accelerator."""
         return wan_device_info(self._wan_id, self._wan_name)
 
 
-class VeeamWanAcceleratorCacheSensor(VeeamWanAcceleratorMixin, CoordinatorEntity, SensorEntity):
+class VeeamWanAcceleratorCacheSensor(VeeamWanAcceleratorMixin, VeeamEntity, SensorEntity):
     """Sensor for the configured cache size."""
 
     _attr_has_entity_name = True
@@ -1689,24 +1744,22 @@ class VeeamWanAcceleratorCacheSensor(VeeamWanAcceleratorMixin, CoordinatorEntity
     def __init__(self, coordinator, config_entry, accelerator_data):
         CoordinatorEntity.__init__(self, coordinator)
         VeeamWanAcceleratorMixin.__init__(self, coordinator, config_entry, accelerator_data)
+        self._attr_device_info = self._device_info()
         self._attr_unique_id = f"{config_entry.entry_id}_wan_{self._wan_id}_cache_size"
         self._attr_name = "Cache Size"
 
-    @property
-    def native_value(self):
+    def _compute_native_value(self):
         accelerator = self._accelerator()
         return accelerator.get("cache_size") if accelerator else None
 
-    @property
-    def native_unit_of_measurement(self) -> str | None:
+    def _compute_native_unit_of_measurement(self) -> str | None:
         """Veeam reports the unit alongside the number rather than fixing it."""
         accelerator = self._accelerator() or {}
         unit = accelerator.get("cache_size_unit")
         # Home Assistant expects the symbol, and Veeam spells it out
         return {"TB": "TB", "GB": "GB", "MB": "MB"}.get(unit, unit)
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         accelerator = self._accelerator() or {}
         return {
             "cache_folder": accelerator.get("cache_folder"),
@@ -1716,9 +1769,13 @@ class VeeamWanAcceleratorCacheSensor(VeeamWanAcceleratorMixin, CoordinatorEntity
             "description": accelerator.get("description"),
         }
 
-    @property
-    def icon(self) -> str:
-        return "mdi:database-clock"
+    _attr_icon = "mdi:database-clock"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_native_unit_of_measurement = self._compute_native_unit_of_measurement()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
 # ===========================
@@ -1746,17 +1803,17 @@ class VeeamSecurityMixin:
             and self._security() is not None
         )
 
-    @property
-    def device_info(self):
+    def _device_info(self) -> DeviceInfo:
         return security_device_info(self._config_entry, self.coordinator.data)
 
 
-class VeeamSecurityBaseSensor(VeeamSecurityMixin, CoordinatorEntity, SensorEntity):
+class VeeamSecurityBaseSensor(VeeamSecurityMixin, VeeamEntity, SensorEntity):
     _attr_has_entity_name = True
 
     def __init__(self, coordinator, config_entry):
         CoordinatorEntity.__init__(self, coordinator)
         VeeamSecurityMixin.__init__(self, coordinator, config_entry)
+        self._attr_device_info = self._device_info()
 
 
 class VeeamLastMalwareEventSensor(VeeamSecurityBaseSensor):
@@ -1772,13 +1829,11 @@ class VeeamLastMalwareEventSensor(VeeamSecurityBaseSensor):
     def _event(self) -> dict[str, Any] | None:
         return (self._security() or {}).get("last_event")
 
-    @property
-    def native_value(self):
+    def _compute_native_value(self):
         event = self._event()
         return event.get("detection_time") if event else None
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         event = self._event() or {}
         creation_time = event.get("creation_time")
         return {
@@ -1794,9 +1849,12 @@ class VeeamLastMalwareEventSensor(VeeamSecurityBaseSensor):
             "creation_time": creation_time.isoformat() if creation_time else None,
         }
 
-    @property
-    def icon(self) -> str:
-        return "mdi:shield-bug"
+    _attr_icon = "mdi:shield-bug"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
 class VeeamRecentMalwareEventsSensor(VeeamSecurityBaseSensor):
@@ -1810,14 +1868,17 @@ class VeeamRecentMalwareEventsSensor(VeeamSecurityBaseSensor):
         self._attr_unique_id = f"{config_entry.entry_id}_security_malware_events_24h"
         self._attr_name = "Malware Events (24h)"
 
-    @property
-    def native_value(self) -> int | None:
+    def _compute_native_value(self) -> int | None:
         security = self._security()
         return security.get("recent_count") if security else None
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         return {"by_severity": (self._security() or {}).get("recent_by_severity") or {}}
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
 class VeeamMalwareObjectsSensor(VeeamSecurityBaseSensor):
@@ -1832,14 +1893,17 @@ class VeeamMalwareObjectsSensor(VeeamSecurityBaseSensor):
         self._attr_unique_id = f"{config_entry.entry_id}_security_{severity}_objects"
         self._attr_name = name
 
-    @property
-    def native_value(self) -> int | None:
+    def _compute_native_value(self) -> int | None:
         security = self._security()
         return security.get(self._severity) if security else None
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         return "mdi:biohazard" if self._severity == "infected" else "mdi:shield-search"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_icon = self._compute_icon()
 
 
 class VeeamPendingApprovalsSensor(VeeamSecurityBaseSensor):
@@ -1853,18 +1917,21 @@ class VeeamPendingApprovalsSensor(VeeamSecurityBaseSensor):
         self._attr_unique_id = f"{config_entry.entry_id}_security_pending_approvals"
         self._attr_name = "Pending Approvals"
 
-    @property
-    def native_value(self) -> int | None:
+    def _compute_native_value(self) -> int | None:
         approvals = self._security()
         return approvals.get("pending") if approvals else None
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         return {"requests": (self._security() or {}).get("requests") or []}
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         return "mdi:account-clock" if self.native_value else "mdi:account-check"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_icon = self._compute_icon()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
 class VeeamLastApplianceEventSensor(VeeamSecurityBaseSensor):
@@ -1882,13 +1949,11 @@ class VeeamLastApplianceEventSensor(VeeamSecurityBaseSensor):
     def _event(self) -> dict[str, Any] | None:
         return (self._security() or {}).get("last_event")
 
-    @property
-    def native_value(self):
+    def _compute_native_value(self):
         event = self._event()
         return event.get("creation_time") if event else None
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         event = self._event() or {}
         return {
             "event_id": event.get("id"),
@@ -1900,6 +1965,11 @@ class VeeamLastApplianceEventSensor(VeeamSecurityBaseSensor):
             if (received := event.get("received_time"))
             else None,
         }
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
 class VeeamRecentApplianceEventsSensor(VeeamSecurityBaseSensor):
@@ -1914,14 +1984,17 @@ class VeeamRecentApplianceEventsSensor(VeeamSecurityBaseSensor):
         self._attr_unique_id = f"{config_entry.entry_id}_security_appliance_events_24h"
         self._attr_name = "Appliance Events (24h)"
 
-    @property
-    def native_value(self) -> int | None:
+    def _compute_native_value(self) -> int | None:
         events = self._security()
         return events.get("recent_count") if events else None
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         return {"by_severity": (self._security() or {}).get("recent_by_severity") or {}}
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
 # ===========================
@@ -1954,18 +2027,21 @@ class VeeamMoveCopySessionsSensor(VeeamServerBaseSensor):
             and self._sessions() is not None
         )
 
-    @property
-    def native_value(self) -> int | None:
+    def _compute_native_value(self) -> int | None:
         sessions = self._sessions()
         return sessions.get("count") if sessions else None
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         return {"sessions": (self._sessions() or {}).get("sessions") or []}
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         return "mdi:swap-horizontal-circle" if self.native_value else "mdi:swap-horizontal"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_icon = self._compute_icon()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
 # ===========================
@@ -1994,13 +2070,11 @@ class VeeamRecoveryAppliancesSensor(VeeamServerBaseSensor):
             and self._appliances() is not None
         )
 
-    @property
-    def native_value(self) -> int | None:
+    def _compute_native_value(self) -> int | None:
         appliances = self._appliances()
         return appliances.get("connected") if appliances else None
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         appliances = self._appliances() or {}
         return {
             "disconnected": appliances.get("disconnected"),
@@ -2008,9 +2082,12 @@ class VeeamRecoveryAppliancesSensor(VeeamServerBaseSensor):
             "appliances": appliances.get("appliances") or [],
         }
 
-    @property
-    def icon(self) -> str:
-        return "mdi:lifebuoy"
+    _attr_icon = "mdi:lifebuoy"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
 # ===========================
@@ -2029,13 +2106,11 @@ class VeeamBestPracticeViolationsSensor(VeeamSecurityBaseSensor):
         self._attr_unique_id = f"{config_entry.entry_id}_security_best_practice_violations"
         self._attr_name = "Best Practice Violations"
 
-    @property
-    def native_value(self) -> int | None:
+    def _compute_native_value(self) -> int | None:
         analyzer = self._security()
         return analyzer.get("violations") if analyzer else None
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         analyzer = self._security() or {}
         return {
             "violating": analyzer.get("violating") or [],
@@ -2043,9 +2118,14 @@ class VeeamBestPracticeViolationsSensor(VeeamSecurityBaseSensor):
             "by_group": analyzer.get("violations_by_group") or {},
         }
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         return "mdi:shield-alert" if self.native_value else "mdi:shield-check"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_icon = self._compute_icon()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
 class VeeamLastAnalyzerRunSensor(VeeamSecurityBaseSensor):
@@ -2063,13 +2143,16 @@ class VeeamLastAnalyzerRunSensor(VeeamSecurityBaseSensor):
     def _last_run(self) -> dict[str, Any] | None:
         return (self._security() or {}).get("last_run")
 
-    @property
-    def native_value(self):
+    def _compute_native_value(self):
         last_run = self._last_run()
         if not last_run:
             return None
         return last_run.get("ended") or last_run.get("started")
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         return last_run_attributes(self._last_run())
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_native_value = self._compute_native_value()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()

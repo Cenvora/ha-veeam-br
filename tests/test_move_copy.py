@@ -12,15 +12,15 @@ from uuid import UUID
 
 import pytest
 
-pytest.importorskip("pytest_homeassistant_custom_component")
+pytest.importorskip("pytest_homeassistant")
 pytest.importorskip("veeam_br.exceptions", reason="needs veeam-br 0.5.1")
 
 from homeassistant.const import STATE_ON, STATE_UNAVAILABLE  # noqa: E402
 from homeassistant.core import HomeAssistant  # noqa: E402
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError  # noqa: E402
 from homeassistant.helpers import entity_registry as er  # noqa: E402
-from pytest_homeassistant_custom_component.common import async_capture_events  # noqa: E402
-import voluptuous as vol  # noqa: E402
+from pytest_homeassistant.common import async_capture_events  # noqa: E402
+import probatio  # noqa: E402
 
 from custom_components.veeam_br.const import DOMAIN  # noqa: E402
 from custom_components.veeam_br.move_copy import EVENT_MOVE_COPY  # noqa: E402
@@ -216,7 +216,7 @@ async def test_bad_input_is_refused_before_asking(
         await manage(hass, entry, session_id="not-a-uuid")
     assert raised.value.translation_key == "invalid_session_id"
 
-    with pytest.raises(vol.Invalid):
+    with pytest.raises(probatio.Invalid):
         await manage(hass, entry, action="delete_everything")
 
     with pytest.raises(ServiceValidationError) as raised:
