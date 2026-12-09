@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
-import httpx
+import httpx2
 import pytest
 
 pytest.importorskip("pytest_homeassistant_custom_component")
@@ -325,7 +325,7 @@ async def test_refused_login_asks_for_new_credentials(hass: HomeAssistant, serve
 
 @pytest.mark.parametrize(
     "failure",
-    [httpx.ConnectError("All connection attempts failed"), TimeoutError(), OSError("no route")],
+    [httpx2.ConnectError("All connection attempts failed"), TimeoutError(), OSError("no route")],
 )
 async def test_unreachable_server_is_retried(hass: HomeAssistant, server, failure) -> None:
     server.connect_error = failure
@@ -380,7 +380,7 @@ async def test_a_failed_endpoint_keeps_its_entities(hass: HomeAssistant, server)
     registry = er.async_get(hass)
     assert registry.async_get(REPO_ONLINE)
 
-    server.responses[("repositories", "get_all_repositories")] = httpx.ReadTimeout("")
+    server.responses[("repositories", "get_all_repositories")] = httpx2.ReadTimeout("")
     await refresh(hass, entry)
 
     assert registry.async_get(REPO_ONLINE), "a failed fetch must not delete entities"
@@ -529,7 +529,7 @@ async def test_connected_reads_off_when_nothing_answers(hass: HomeAssistant, ser
     entry = make_entry()
     await setup(hass, entry)
 
-    unreachable = httpx.ConnectError("All connection attempts failed")
+    unreachable = httpx2.ConnectError("All connection attempts failed")
     for key in list(server.responses):
         server.responses[key] = unreachable
     await refresh(hass, entry)
@@ -557,7 +557,7 @@ async def test_a_refused_button_press_raises(hass: HomeAssistant, server) -> Non
 async def test_a_failed_button_press_raises(hass: HomeAssistant, server) -> None:
     entry = make_entry()
     await setup(hass, entry)
-    server.responses[("repositories", "rescan_repositories")] = httpx.ReadTimeout("")
+    server.responses[("repositories", "rescan_repositories")] = httpx2.ReadTimeout("")
 
     with pytest.raises(HomeAssistantError, match="ReadTimeout"):
         await hass.services.async_call("button", "press", {"entity_id": REPO_RESCAN}, blocking=True)
