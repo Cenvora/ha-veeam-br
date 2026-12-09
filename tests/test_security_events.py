@@ -236,3 +236,106 @@ def test_appliance_event_tracker_keeps_the_latest_event() -> None:
     third = {"id": "e-3", "creation_time": NOW + timedelta(hours=2)}
     assert tracker.update([third]) == [third]
     assert tracker.last_event == third
+
+
+async def test_last_appliance_event_is_seeded_from_an_older_event(
+    hass: HomeAssistant, server  # noqa: F811
+) -> None:
+    """With nothing in the last day, the newest older event fills Last Appliance Event once."""
+
+    def answer(kwargs):
+        recent = kwargs.get("created_after_filter")
+        return paged([] if recent else [appliance_event("old", "Info", 72)])(kwargs)
+
+    server.responses[APPLIANCE] = answer
+    fired = async_capture_events(hass, EVENT_APPLIANCE)
+    entry = make_entry(api_version="1.3-rev3")
+    await setup(hass, entry)
+
+    last_id = entity(hass, entry, "sensor", "security_last_appliance_event")
+    expected = (NOW - timedelta(hours=72)).isoformat(timespec="seconds")
+    assert state(hass, last_id) == expected
+    assert hass.states.get(last_id).attributes["event_id"] == "old"
+    assert state(hass, entity(hass, entry, "sensor", "security_appliance_events_24h")) == "0"
+
+    await refresh(hass, entry)
+
+    (seed,) = [kw for kw in calls(server, APPLIANCE) if not kw.get("created_after_filter")]
+    assert seed["limit"] == 1
+    assert seed["order_asc"] is False
+    assert fired == [], "an old event is not new"
+    assert state(hass, last_id) == expected
+
+
+async def test_no_appliance_events_at_all_is_looked_up_once(
+    hass: HomeAssistant, server  # noqa: F811
+) -> None:
+    """A server with no events is not asked for the newest one on every poll."""
+    entry = make_entry(api_version="1.3-rev3")
+    await setup(hass, entry)
+    assert state(hass, entity(hass, entry, "sensor", "security_last_appliance_event")) == "unknown"
+
+    await refresh(hass, entry)
+    await refresh(hass, entry)
+
+    unfiltered = [kw for kw in calls(server, APPLIANCE) if not kw.get("created_after_filter")]
+    assert len(unfiltered) == 1
+
+
+async def test_a_windows_server_without_appliance_events_gets_no_sensors(
+    hass: HomeAssistant, server  # noqa: F811
+) -> None:
+    """A Windows server with no appliance events of any age gets no appliance sensors."""
+    server.responses[("service", "get_server_info")].platform = "Windows"
+    entry = make_entry(api_version="1.3-rev3")
+    await setup(hass, entry)
+
+    assert entity(hass, entry, "sensor", "security_last_appliance_event") is None
+    assert entity(hass, entry, "sensor", "security_appliance_events_24h") is None
+    assert entity(hass, entry, "sensor", "security_pending_approvals") is not None
+
+    # An Infrastructure or Hardened Appliance it manages raises one: the sensors appear
+    server.responses[APPLIANCE] = paged([appliance_event("e-1", hours_ago=0.5)])
+    await refresh(hass, entry)
+
+    last_id = entity(hass, entry, "sensor", "security_last_appliance_event")
+    assert hass.states.get(last_id).attributes["event_id"] == "e-1"
+    assert state(hass, entity(hass, entry, "sensor", "security_appliance_events_24h")) == "1"
+
+
+async def test_a_windows_server_with_older_appliance_events_keeps_the_sensors(
+    hass: HomeAssistant, server  # noqa: F811
+) -> None:
+    """A Windows server managing appliances shows their events, even a quiet day after."""
+    server.responses[("service", "get_server_info")].platform = "Windows"
+
+    def answer(kwargs):
+        recent = kwargs.get("created_after_filter")
+        return paged([] if recent else [appliance_event("old", "Info", 72)])(kwargs)
+
+    server.responses[APPLIANCE] = answer
+    entry = make_entry(api_version="1.3-rev3")
+    await setup(hass, entry)
+
+    last_id = entity(hass, entry, "sensor", "security_last_appliance_event")
+    assert hass.states.get(last_id).attributes["event_id"] == "old"
+    assert state(hass, entity(hass, entry, "sensor", "security_appliance_events_24h")) == "0"
+
+
+async def test_a_windows_server_loses_the_appliance_sensors_of_0_9_0(
+    hass: HomeAssistant, server  # noqa: F811
+) -> None:
+    """Sensors an earlier version created on a Windows server are removed."""
+    entry = make_entry(api_version="1.3-rev3")
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    for suffix in ("security_last_appliance_event", "security_appliance_events_24h"):
+        unique_id = f"{entry.entry_id}_{suffix}"
+        registry.async_get_or_create("sensor", DOMAIN, unique_id, config_entry=entry)
+    server.responses[("service", "get_server_info")].platform = "Windows"
+
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert entity(hass, entry, "sensor", "security_last_appliance_event") is None
+    assert entity(hass, entry, "sensor", "security_appliance_events_24h") is None

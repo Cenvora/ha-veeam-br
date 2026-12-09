@@ -665,8 +665,7 @@ class VeeamHAClusterButtonBase(VeeamButtonBase):
         """Get HA cluster data from coordinator data."""
         return self.coordinator.data.get("ha_cluster") if self.coordinator.data else None
 
-    @property
-    def available(self) -> bool:
+    def _source_available(self) -> bool:
         """A cluster mid-failover cannot take another switchover or failover."""
         cluster = self._cluster()
         if cluster is None:
@@ -674,7 +673,7 @@ class VeeamHAClusterButtonBase(VeeamButtonBase):
         in_progress = cluster.get("is_failover_in_progress") or cluster.get(
             "is_endpoint_migration_in_progress"
         )
-        return super().available and not in_progress
+        return not in_progress
 
     def _device_info(self) -> DeviceInfo:
         """Return device info for the HA cluster."""
@@ -773,9 +772,8 @@ class VeeamProxyButtonBase(VeeamButtonBase):
                 return proxy
         return None
 
-    @property
-    def available(self) -> bool:
-        return super().available and self._proxy() is not None
+    def _source_available(self) -> bool:
+        return self._proxy() is not None
 
     def _device_info(self) -> DeviceInfo:
         """Return device info for this proxy."""
@@ -835,16 +833,13 @@ class VeeamRunSecurityAnalyzerButton(VeeamButtonBase):
     def _analyzer(self) -> dict | None:
         return self.coordinator.data.get("security_analyzer") if self.coordinator.data else None
 
-    @property
-    def available(self) -> bool:
+    def _source_available(self) -> bool:
         """Unavailable while a run is already in progress."""
         analyzer = self._analyzer()
         if analyzer is None:
             return False
-        return (
-            super().available
-            and endpoint_ok(self.coordinator.data, "security_analyzer")
-            and not is_running(analyzer.get("last_run"))
+        return endpoint_ok(self.coordinator.data, "security_analyzer") and not is_running(
+            analyzer.get("last_run")
         )
 
     def _device_info(self) -> DeviceInfo:

@@ -320,11 +320,13 @@ Veeam B&R 13.2 (API `1.3-rev3`) adds two feeds to the **Security** device.
 | ------ | ----- |
 | Pending Approvals | Four-eyes authorization requests waiting for a second administrator; the 25 closest to expiring in `requests`, with who asked and when each expires |
 | Approval Pending | On while any request is waiting; `requests` lists their names |
-| Last Appliance Event | When the latest Veeam Software Appliance event was created; name, description, severity and who caused it as attributes. Keeps its value through a quiet day |
+| Last Appliance Event | When the latest Veeam Software Appliance event was created; name, description, severity and who caused it as attributes. Looks past the last day at startup, so it keeps its value through a quiet day or a restart |
 | Appliance Events (24h) | Appliance events created in the last 24 hours, with a `by_severity` breakdown |
 
 Appliance events come from Veeam Software, Infrastructure and Hardened Appliances: sign-in
-attempts and account locks, changes made by the security officer, storage alerts.
+attempts and account locks, changes made by the security officer, storage alerts. A Windows
+backup server reports them only for the Infrastructure or Hardened Appliances it manages, so on
+Windows the two appliance sensors appear once the server has reported an event.
 
 Each request or appliance event first seen after Home Assistant starts is also fired on the bus,
 as `veeam_br_approval_requested` (`entry_id`, `id`, `name`, `description`, `state`,

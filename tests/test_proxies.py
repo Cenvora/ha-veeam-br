@@ -214,7 +214,7 @@ def test_wan_cache_unit_comes_from_the_api():
     sensor_source = SENSOR_PATH.read_text(encoding="utf-8")
     block = sensor_source[sensor_source.index("class VeeamWanAcceleratorCacheSensor") :]
 
-    assert "def native_unit_of_measurement" in block
+    assert "def _compute_native_unit_of_measurement" in block
     assert 'accelerator.get("cache_size_unit")' in block
 
 

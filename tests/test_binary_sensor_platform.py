@@ -77,7 +77,7 @@ def test_enabled_has_no_device_class_and_says_why():
     block = block[: block.index("\n\nclass ")]
 
     assert "BinarySensorDeviceClass" not in block
-    assert "def icon" in block
+    assert "def _compute_icon" in block
 
 
 def test_old_sensor_entities_are_cleaned_up_on_upgrade():

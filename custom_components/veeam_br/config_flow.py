@@ -287,7 +287,7 @@ class VeeamBRConfigFlow(ConfigFlow, domain=DOMAIN):
             ),
             errors=errors,
             description_placeholders={
-                "host": reconf_entry.data.get(CONF_HOST),
+                "host": str(reconf_entry.data.get(CONF_HOST) or ""),
                 "wrong_port": str(wrong_port or ""),
             },
         )

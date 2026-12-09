@@ -150,6 +150,18 @@ class VeeamEntity(CoordinatorEntity):
     def _update_attrs(self) -> None:
         """Set the _attr_ values from the current coordinator data; entities extend this."""
 
+    def _source_available(self) -> bool:
+        """Whether the data this entity shows is current; entities and their mixins narrow this.
+
+        Kept apart from the available property so a mixin never overrides an Entity property.
+        """
+        return True
+
+    @property
+    def available(self) -> bool:
+        """Unavailable when the last poll failed or this entity's own data is not current."""
+        return super().available and self._source_available()
+
     async def async_added_to_hass(self) -> None:
         """Compute the first values before Home Assistant writes the initial state."""
         await super().async_added_to_hass()

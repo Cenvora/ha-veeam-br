@@ -324,7 +324,7 @@ def test_cluster_buttons_unavailable_during_failover():
     base = base[: base.index("class VeeamHAClusterSwitchoverButton")]
 
     assert "is_failover_in_progress" in base
-    assert "def available" in base
+    assert "def _source_available" in base
 
 
 def test_cluster_entities_require_reported_cluster():
@@ -334,5 +334,5 @@ def test_cluster_entities_require_reported_cluster():
     mixin = content[content.index("class VeeamHAClusterMixin") :]
     mixin = mixin[: mixin.index("class VeeamHAClusterBaseSensor")]
 
-    assert "def available" in mixin
+    assert "def _source_available" in mixin
     assert "self._cluster() is not None" in mixin

@@ -109,12 +109,20 @@ class ApplianceEventTracker(NewItemTracker):
     """New appliance events across polls, and the latest one seen.
 
     The latest event outlives the 24-hour window, so Last Appliance Event keeps its value
-    through a quiet day instead of going unknown.
+    through a quiet day instead of going unknown. After a restart nothing has been seen yet,
+    so the coordinator looks up the newest event of any age once and passes it to seed().
     """
 
     def __init__(self) -> None:
         super().__init__()
         self.last_event: dict[str, Any] | None = None
+        self.seeded = False
+
+    def seed(self, event: dict[str, Any] | None) -> None:
+        """Take the newest event of any age, looked up once; a poll's events win over it."""
+        self.seeded = True
+        if self.last_event is None:
+            self.last_event = event
 
     def update(self, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Take one poll's events, newest first; return those not seen before."""

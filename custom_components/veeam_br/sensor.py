@@ -9,11 +9,13 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, Sen
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
+    DOMAIN,
     FEATURE_HA_CLUSTER,
     FEATURE_JOBS,
     FEATURE_LICENSE,
@@ -44,6 +46,23 @@ _LOGGER = logging.getLogger(__name__)
 
 # Limit parallel updates to avoid overwhelming the Veeam API
 PARALLEL_UPDATES = 1
+
+
+APPLIANCE_EVENT_SENSORS = ("security_last_appliance_event", "security_appliance_events_24h")
+
+
+def _drop_appliance_event_sensors(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Remove the appliance event sensors from a Windows server that has reported no event.
+
+    A Windows server reports appliance events only if it manages Infrastructure or Hardened
+    Appliances. 0.9.0 created the sensors regardless, and they stayed unknown at 0.
+    """
+    registry = er.async_get(hass)
+    for suffix in APPLIANCE_EVENT_SENSORS:
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_{suffix}")
+        if entity_id is not None:
+            _LOGGER.info("Removing %s: this Windows server has no appliance events", entity_id)
+            registry.async_remove(entity_id)
 
 
 async def async_setup_entry(
@@ -319,6 +338,12 @@ async def async_setup_entry(
                 ]
             )
             appliance_events_added = True
+        if (
+            not appliance_events_added
+            and coordinator.data.get("appliance_events") is None
+            and (coordinator.data.get("server_info") or {}).get("platform") == "Windows"
+        ):
+            _drop_appliance_event_sensors(hass, entry)
 
         if new_entities:
             _LOGGER.debug("Adding %d Veeam sensors", len(new_entities))
@@ -357,13 +382,10 @@ class VeeamLicenseMixin:
         """Get license info from coordinator data."""
         return self.coordinator.data.get("license_info") if self.coordinator.data else None
 
-    @property
-    def available(self) -> bool:
+    def _source_available(self) -> bool:
         """Stale license data from before a failed fetch is not shown as current."""
         return (
-            CoordinatorEntity.available.fget(self)
-            and endpoint_ok(self.coordinator.data, "license_info")
-            and self._license_info() is not None
+            endpoint_ok(self.coordinator.data, "license_info") and self._license_info() is not None
         )
 
     def _device_info(self) -> DeviceInfo:
@@ -395,12 +417,9 @@ class VeeamRepositoryMixin:
                 return repo
         return None
 
-    @property
-    def available(self) -> bool:
+    def _source_available(self) -> bool:
         """Unavailable, rather than unknown, when there is nothing current to show."""
-        if not CoordinatorEntity.available.fget(self) or not endpoint_ok(
-            self.coordinator.data, "repositories"
-        ):
+        if not endpoint_ok(self.coordinator.data, "repositories"):
             return False
         repo = self._repository()
         if repo is None:
@@ -437,14 +456,9 @@ class VeeamJobBaseSensor(VeeamEntity, SensorEntity):
                 return job
         return None
 
-    @property
-    def available(self) -> bool:
+    def _source_available(self) -> bool:
         """Unavailable while the jobs fetch fails or the job is no longer reported."""
-        return (
-            CoordinatorEntity.available.fget(self)
-            and endpoint_ok(self.coordinator.data, "jobs")
-            and self._job() is not None
-        )
+        return endpoint_ok(self.coordinator.data, "jobs") and self._job() is not None
 
     def _device_info(self) -> DeviceInfo:
         """Return device info for this job."""
@@ -655,12 +669,9 @@ class VeeamServerBaseSensor(VeeamEntity, SensorEntity):
     def _server_info(self) -> dict[str, Any] | None:
         return self.coordinator.data.get("server_info") if self.coordinator.data else None
 
-    @property
-    def available(self) -> bool:
+    def _source_available(self) -> bool:
         """Stale server details from before a failed fetch are not shown as current."""
-        return CoordinatorEntity.available.fget(self) and endpoint_ok(
-            self.coordinator.data, "server_info"
-        )
+        return endpoint_ok(self.coordinator.data, "server_info")
 
     def _device_info(self) -> DeviceInfo:
         """Return device info for the Veeam server."""
@@ -838,8 +849,7 @@ class VeeamLicenseStatusSensor(VeeamLicenseBaseSensor):
         license_info = self._license_info()
         return license_info.get("status") if license_info else None
 
-    def _compute_icon(self) -> str:
-        state = self.native_value
+    def _compute_icon(self, state: str | None) -> str:
         if state and state.lower() == "valid":
             return "mdi:license"
         if state and state.lower() == "expired":
@@ -853,8 +863,9 @@ class VeeamLicenseStatusSensor(VeeamLicenseBaseSensor):
 
     def _update_attrs(self) -> None:
         super()._update_attrs()
-        self._attr_native_value = self._compute_native_value()
-        self._attr_icon = self._compute_icon()
+        value = self._compute_native_value()
+        self._attr_native_value = value
+        self._attr_icon = self._compute_icon(value)
         self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
@@ -1168,8 +1179,7 @@ class VeeamRepositoryUsedSpacePercentSensor(VeeamRepositoryBaseSensor):
             return round((used / capacity) * 100, 1)
         return None
 
-    def _compute_icon(self) -> str:
-        value = self.native_value
+    def _compute_icon(self, value: float | None) -> str:
         if value is None:
             return "mdi:percent"
         if value >= 90:
@@ -1180,8 +1190,9 @@ class VeeamRepositoryUsedSpacePercentSensor(VeeamRepositoryBaseSensor):
 
     def _update_attrs(self) -> None:
         super()._update_attrs()
-        self._attr_native_value = self._compute_native_value()
-        self._attr_icon = self._compute_icon()
+        value = self._compute_native_value()
+        self._attr_native_value = value
+        self._attr_icon = self._compute_icon(value)
 
 
 class VeeamRepositoryImmutabilityDaysSensor(VeeamRepositoryBaseSensor):
@@ -1230,14 +1241,9 @@ class VeeamSOBRMixin:
                 return sobr
         return None
 
-    @property
-    def available(self) -> bool:
+    def _source_available(self) -> bool:
         """Unavailable while the SOBR fetch fails or the SOBR is no longer reported."""
-        return (
-            CoordinatorEntity.available.fget(self)
-            and endpoint_ok(self.coordinator.data, "sobrs")
-            and self._sobr() is not None
-        )
+        return endpoint_ok(self.coordinator.data, "sobrs") and self._sobr() is not None
 
     def _device_info(self) -> DeviceInfo:
         """Return device info for this SOBR."""
@@ -1324,14 +1330,9 @@ class VeeamHAClusterMixin:
         cluster = self._cluster()
         return cluster.get(which) if cluster else None
 
-    @property
-    def available(self) -> bool:
+    def _source_available(self) -> bool:
         """A cluster that stops being reported should not keep showing stale values."""
-        return (
-            CoordinatorEntity.available.fget(self)
-            and endpoint_ok(self.coordinator.data, "ha_cluster")
-            and self._cluster() is not None
-        )
+        return endpoint_ok(self.coordinator.data, "ha_cluster") and self._cluster() is not None
 
     def _device_info(self) -> DeviceInfo:
         """Return device info for the HA cluster."""
@@ -1412,9 +1413,8 @@ class VeeamHAClusterNodeSensorBase(VeeamHAClusterBaseSensor):
     def _node_data(self) -> dict[str, Any] | None:
         return self._node(self._node_key)
 
-    @property
-    def available(self) -> bool:
-        return CoordinatorEntity.available.fget(self) and self._node_data() is not None
+    def _source_available(self) -> bool:
+        return self._node_data() is not None
 
 
 class VeeamHAClusterNodeStateSensor(VeeamHAClusterNodeSensorBase):
@@ -1440,8 +1440,8 @@ class VeeamHAClusterNodeStateSensor(VeeamHAClusterNodeSensorBase):
             "external_endpoint": node.get("external_endpoint"),
         }
 
-    def _compute_icon(self) -> str:
-        state = (self.native_value or "").lower()
+    def _compute_icon(self, value: str | None) -> str:
+        state = (value or "").lower()
         if state in ("running", "streaming"):
             return "mdi:database-check"
         if state in ("crashed", "initdbfailed", "restartfailed", "startfailed", "stopfailed"):
@@ -1452,8 +1452,9 @@ class VeeamHAClusterNodeStateSensor(VeeamHAClusterNodeSensorBase):
 
     def _update_attrs(self) -> None:
         super()._update_attrs()
-        self._attr_native_value = self._compute_native_value()
-        self._attr_icon = self._compute_icon()
+        value = self._compute_native_value()
+        self._attr_native_value = value
+        self._attr_icon = self._compute_icon(value)
         self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
@@ -1471,14 +1472,15 @@ class VeeamHAClusterNodeRoleSensor(VeeamHAClusterNodeSensorBase):
         node = self._node_data()
         return node.get("role") if node else None
 
-    def _compute_icon(self) -> str:
-        leader = (self.native_value or "").lower() == "leader"
+    def _compute_icon(self, role: str | None) -> str:
+        leader = (role or "").lower() == "leader"
         return "mdi:crown" if leader else "mdi:account-group"
 
     def _update_attrs(self) -> None:
         super()._update_attrs()
-        self._attr_native_value = self._compute_native_value()
-        self._attr_icon = self._compute_icon()
+        value = self._compute_native_value()
+        self._attr_native_value = value
+        self._attr_icon = self._compute_icon(value)
 
 
 class VeeamHAClusterNodeLagSensor(VeeamHAClusterNodeSensorBase):
@@ -1593,12 +1595,11 @@ class VeeamLicenseInstancesUsedPercentSensor(VeeamLicenseBaseSensor):
         self._attr_unique_id = f"{config_entry.entry_id}_license_instances_used_percent"
         self._attr_name = "Instances Used Percentage"
 
-    def _compute_native_value(self):
+    def _compute_native_value(self) -> float | None:
         license_info = self._license_info()
         return license_info.get("instances_used_percent") if license_info else None
 
-    def _compute_icon(self) -> str:
-        value = self.native_value
+    def _compute_icon(self, value: float | None) -> str:
         if value is None:
             return "mdi:gauge"
         if value >= 90:
@@ -1609,8 +1610,9 @@ class VeeamLicenseInstancesUsedPercentSensor(VeeamLicenseBaseSensor):
 
     def _update_attrs(self) -> None:
         super()._update_attrs()
-        self._attr_native_value = self._compute_native_value()
-        self._attr_icon = self._compute_icon()
+        value = self._compute_native_value()
+        self._attr_native_value = value
+        self._attr_icon = self._compute_icon(value)
 
 
 # ===========================
@@ -1641,14 +1643,9 @@ class VeeamProxyMixin:
                 return proxy
         return None
 
-    @property
-    def available(self) -> bool:
+    def _source_available(self) -> bool:
         """A proxy removed from the server should not keep reporting."""
-        return (
-            CoordinatorEntity.available.fget(self)
-            and endpoint_ok(self.coordinator.data, "proxies")
-            and self._proxy() is not None
-        )
+        return endpoint_ok(self.coordinator.data, "proxies") and self._proxy() is not None
 
     def _device_info(self) -> DeviceInfo:
         """Return device info for this proxy."""
@@ -1722,11 +1719,9 @@ class VeeamWanAcceleratorMixin:
                 return accelerator
         return None
 
-    @property
-    def available(self) -> bool:
+    def _source_available(self) -> bool:
         return (
-            CoordinatorEntity.available.fget(self)
-            and endpoint_ok(self.coordinator.data, "wan_accelerators")
+            endpoint_ok(self.coordinator.data, "wan_accelerators")
             and self._accelerator() is not None
         )
 
@@ -1795,13 +1790,8 @@ class VeeamSecurityMixin:
     def _security(self) -> dict[str, Any] | None:
         return self.coordinator.data.get(self.endpoint) if self.coordinator.data else None
 
-    @property
-    def available(self) -> bool:
-        return (
-            CoordinatorEntity.available.fget(self)
-            and endpoint_ok(self.coordinator.data, self.endpoint)
-            and self._security() is not None
-        )
+    def _source_available(self) -> bool:
+        return endpoint_ok(self.coordinator.data, self.endpoint) and self._security() is not None
 
     def _device_info(self) -> DeviceInfo:
         return security_device_info(self._config_entry, self.coordinator.data)
@@ -2019,11 +2009,9 @@ class VeeamMoveCopySessionsSensor(VeeamServerBaseSensor):
     def _sessions(self) -> dict[str, Any] | None:
         return self.coordinator.data.get("move_copy_sessions") if self.coordinator.data else None
 
-    @property
-    def available(self) -> bool:
+    def _source_available(self) -> bool:
         return (
-            CoordinatorEntity.available.fget(self)
-            and endpoint_ok(self.coordinator.data, "move_copy_sessions")
+            endpoint_ok(self.coordinator.data, "move_copy_sessions")
             and self._sessions() is not None
         )
 
@@ -2062,11 +2050,9 @@ class VeeamRecoveryAppliancesSensor(VeeamServerBaseSensor):
     def _appliances(self) -> dict[str, Any] | None:
         return self.coordinator.data.get("recovery_appliances") if self.coordinator.data else None
 
-    @property
-    def available(self) -> bool:
+    def _source_available(self) -> bool:
         return (
-            CoordinatorEntity.available.fget(self)
-            and endpoint_ok(self.coordinator.data, "recovery_appliances")
+            endpoint_ok(self.coordinator.data, "recovery_appliances")
             and self._appliances() is not None
         )
 

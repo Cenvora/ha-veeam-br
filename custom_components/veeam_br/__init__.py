@@ -1606,8 +1606,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             )
         return summarize_approvals(pending)
 
-    async def fetch_appliance_events() -> dict | None:
-        """The last day's Veeam Software Appliance events (1.3-rev3); None if refused."""
+    async def fetch_appliance_events(on_windows: bool) -> dict | None:
+        """The last day's Veeam Software Appliance events (1.3-rev3); None if refused.
+
+        A Windows server is not an appliance itself, so it reports events only if it manages
+        Infrastructure or Hardened Appliances; until it has reported one, None hides the sensors.
+        """
         security_api = veeam_client.api("security")
         items = await fetch_all_refusable(
             security_api.get_all_software_appliance_events,
@@ -1624,6 +1628,25 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             hass.bus.async_fire(
                 EVENT_APPLIANCE, {"entry_id": entry.entry_id, **with_iso_times(event)}
             )
+        if appliance_tracker.last_event is None and not appliance_tracker.seeded:
+            # Nothing in the last day: the newest event of any age, once, so Last Appliance
+            # Event is not unknown after every restart. Not announced: it is not new.
+            result = await veeam_client.call(
+                security_api.get_all_software_appliance_events,
+                skip=0,
+                limit=1,
+                order_column=models.ESoftwareApplianceEventsFiltersOrderColumn.CREATIONTIME,
+                order_asc=False,
+            )
+            page = getattr(result, "data", None)
+            if not isinstance(page, list):
+                raise UnexpectedResponseError(
+                    f"software appliance events endpoint answered {_describe_response(result)}"
+                )
+            newest = parse_malware(page, parse_appliance_event, "software appliance event")
+            appliance_tracker.seed(newest[0] if newest else None)
+        if on_windows and appliance_tracker.last_event is None:
+            return None
         return summarize_appliance_events(recent, appliance_tracker.last_event)
 
     async def fetch_malware_objects() -> dict:
@@ -1705,7 +1728,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         else:
             approval_events, fetch_ok["approval_events"] = None, True
         if appliance_events_supported and security_events_permitted:
-            appliance_events = await run("appliance_events", fetch_appliance_events, None)
+            on_windows = isinstance(server_info, dict) and server_info.get("platform") == "Windows"
+            appliance_events = await run(
+                "appliance_events", lambda: fetch_appliance_events(on_windows), None
+            )
         else:
             appliance_events, fetch_ok["appliance_events"] = None, True
 
