@@ -15,7 +15,7 @@ from unittest.mock import patch
 import httpx2
 import pytest
 
-pytest.importorskip("pytest_homeassistant_custom_component")
+pytest.importorskip("pytest_homeassistant")
 # veeam-br 0.5.1 (the manifest floor) adds veeam_br.exceptions. Until it is on PyPI, CI may
 # install 0.5.0, which the integration itself does not support; skip rather than error.
 pytest.importorskip("veeam_br.exceptions", reason="needs veeam-br 0.5.1")
@@ -27,7 +27,7 @@ from homeassistant.exceptions import HomeAssistantError  # noqa: E402
 from homeassistant.helpers import device_registry as dr, entity_registry as er  # noqa: E402
 from homeassistant.helpers import issue_registry as ir  # noqa: E402
 from homeassistant.util import dt as dt_util  # noqa: E402
-from pytest_homeassistant_custom_component.common import MockConfigEntry  # noqa: E402
+from pytest_homeassistant.common import MockConfigEntry  # noqa: E402
 from veeam_br.exceptions import VeeamAuthenticationError, VeeamSessionError  # noqa: E402
 
 from custom_components.veeam_br.api_version import ServerUnreachableError  # noqa: E402

@@ -20,6 +20,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -32,7 +33,7 @@ from .const import (
     check_api_feature_availability,
     configured_api_version,
 )
-from .entity import server_device_info
+from .entity import VeeamEntity, server_device_info
 from .pruning import forget_missing, reported_ids
 from .sensor import (
     VeeamHAClusterMixin,
@@ -203,7 +204,7 @@ async def async_setup_entry(
     entry.async_on_unload(coordinator.async_add_listener(_sync_entities))
 
 
-class VeeamServerBinarySensorBase(CoordinatorEntity, BinarySensorEntity):
+class VeeamServerBinarySensorBase(VeeamEntity, BinarySensorEntity):
     """Base class for Veeam Server binary sensors."""
 
     _attr_has_entity_name = True
@@ -211,6 +212,7 @@ class VeeamServerBinarySensorBase(CoordinatorEntity, BinarySensorEntity):
     def __init__(self, coordinator, config_entry):
         super().__init__(coordinator)
         self._config_entry = config_entry
+        self._attr_device_info = self._device_info()
 
     def _server_info(self) -> dict[str, Any] | None:
         return self.coordinator.data.get("server_info") if self.coordinator.data else None
@@ -224,13 +226,12 @@ class VeeamServerBinarySensorBase(CoordinatorEntity, BinarySensorEntity):
         """
         return True
 
-    @property
-    def device_info(self):
+    def _device_info(self) -> DeviceInfo:
         """Return device info for the Veeam server."""
         return server_device_info(self._config_entry, self.coordinator.data)
 
 
-class VeeamLicenseBinarySensorBase(VeeamLicenseMixin, CoordinatorEntity, BinarySensorEntity):
+class VeeamLicenseBinarySensorBase(VeeamLicenseMixin, VeeamEntity, BinarySensorEntity):
     """Base class for Veeam License binary sensors."""
 
     _attr_has_entity_name = True
@@ -238,9 +239,10 @@ class VeeamLicenseBinarySensorBase(VeeamLicenseMixin, CoordinatorEntity, BinaryS
     def __init__(self, coordinator, config_entry):
         CoordinatorEntity.__init__(self, coordinator)
         VeeamLicenseMixin.__init__(self, coordinator, config_entry)
+        self._attr_device_info = self._device_info()
 
 
-class VeeamRepositoryBinarySensorBase(VeeamRepositoryMixin, CoordinatorEntity, BinarySensorEntity):
+class VeeamRepositoryBinarySensorBase(VeeamRepositoryMixin, VeeamEntity, BinarySensorEntity):
     """Base class for Veeam Repository binary sensors."""
 
     _attr_has_entity_name = True
@@ -248,6 +250,7 @@ class VeeamRepositoryBinarySensorBase(VeeamRepositoryMixin, CoordinatorEntity, B
     def __init__(self, coordinator, config_entry, repository_data):
         CoordinatorEntity.__init__(self, coordinator)
         VeeamRepositoryMixin.__init__(self, coordinator, config_entry, repository_data)
+        self._attr_device_info = self._device_info()
 
     def _get_free_space_percent(self) -> float | None:
         """Calculate free space percentage for the repository.
@@ -266,7 +269,7 @@ class VeeamRepositoryBinarySensorBase(VeeamRepositoryMixin, CoordinatorEntity, B
         return None
 
 
-class VeeamHAClusterBinarySensorBase(VeeamHAClusterMixin, CoordinatorEntity, BinarySensorEntity):
+class VeeamHAClusterBinarySensorBase(VeeamHAClusterMixin, VeeamEntity, BinarySensorEntity):
     """Base class for HA cluster binary sensors."""
 
     _attr_has_entity_name = True
@@ -274,9 +277,10 @@ class VeeamHAClusterBinarySensorBase(VeeamHAClusterMixin, CoordinatorEntity, Bin
     def __init__(self, coordinator, config_entry):
         CoordinatorEntity.__init__(self, coordinator)
         VeeamHAClusterMixin.__init__(self, coordinator, config_entry)
+        self._attr_device_info = self._device_info()
 
 
-class VeeamProxyBinarySensorBase(VeeamProxyMixin, CoordinatorEntity, BinarySensorEntity):
+class VeeamProxyBinarySensorBase(VeeamProxyMixin, VeeamEntity, BinarySensorEntity):
     """Base class for proxy binary sensors."""
 
     _attr_has_entity_name = True
@@ -284,6 +288,7 @@ class VeeamProxyBinarySensorBase(VeeamProxyMixin, CoordinatorEntity, BinarySenso
     def __init__(self, coordinator, config_entry, proxy_data):
         CoordinatorEntity.__init__(self, coordinator)
         VeeamProxyMixin.__init__(self, coordinator, config_entry, proxy_data)
+        self._attr_device_info = self._device_info()
 
 
 class VeeamServerHealthOkSensor(VeeamServerBinarySensorBase):
@@ -297,23 +302,26 @@ class VeeamServerHealthOkSensor(VeeamServerBinarySensorBase):
         self._attr_unique_id = f"{config_entry.entry_id}_server_health_ok"
         self._attr_name = "Health OK"
 
-    @property
-    def is_on(self) -> bool | None:
+    def _compute_is_on(self) -> bool | None:
         """Healthy when the last poll worked and every endpoint answered in it."""
         if not self.coordinator.last_update_success:
             return False
         diagnostics = (self.coordinator.data or {}).get("diagnostics") or {}
         return bool(diagnostics.get("health_ok", True))
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         """Which endpoints failed, so "off" says where to look."""
         diagnostics = (self.coordinator.data or {}).get("diagnostics") or {}
         return {"failed_endpoints": diagnostics.get("failed_endpoints") or []}
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         return "mdi:heart-pulse" if self.is_on else "mdi:heart-off"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_is_on = self._compute_is_on()
+        self._attr_icon = self._compute_icon()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
 class VeeamServerConnectedSensor(VeeamServerBinarySensorBase):
@@ -327,14 +335,17 @@ class VeeamServerConnectedSensor(VeeamServerBinarySensorBase):
         self._attr_unique_id = f"{config_entry.entry_id}_server_connected"
         self._attr_name = "Connected"
 
-    @property
-    def is_on(self) -> bool | None:
+    def _compute_is_on(self) -> bool | None:
         # Connection status reflects the current update status
         return self.coordinator.last_update_success
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         return "mdi:lan-connect" if self.is_on else "mdi:lan-disconnect"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_is_on = self._compute_is_on()
+        self._attr_icon = self._compute_icon()
 
 
 # ===========================
@@ -353,8 +364,7 @@ class VeeamLicenseAutoUpdateSensor(VeeamLicenseBinarySensorBase):
         self._attr_unique_id = f"{config_entry.entry_id}_license_auto_update"
         self._attr_name = "Auto Update Enabled"
 
-    @property
-    def is_on(self) -> bool | None:
+    def _compute_is_on(self) -> bool | None:
         license_info = self._license_info()
         if not license_info:
             return None
@@ -363,9 +373,11 @@ class VeeamLicenseAutoUpdateSensor(VeeamLicenseBinarySensorBase):
             return None
         return bool(value)
 
-    @property
-    def icon(self) -> str:
-        return "mdi:update"
+    _attr_icon = "mdi:update"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_is_on = self._compute_is_on()
 
 
 class VeeamLicenseCloudConnectSensor(VeeamLicenseBinarySensorBase):
@@ -379,8 +391,7 @@ class VeeamLicenseCloudConnectSensor(VeeamLicenseBinarySensorBase):
         self._attr_unique_id = f"{config_entry.entry_id}_license_cloud_connect"
         self._attr_name = "Cloud Connect Enabled"
 
-    @property
-    def is_on(self) -> bool | None:
+    def _compute_is_on(self) -> bool | None:
         license_info = self._license_info()
         if not license_info:
             return None
@@ -390,9 +401,13 @@ class VeeamLicenseCloudConnectSensor(VeeamLicenseBinarySensorBase):
         # cloud_connect is an enum string (e.g., "Enabled", "Disabled"), not a boolean
         return str(cloud_connect).lower() == "enabled"
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         return "mdi:cloud-check" if self.is_on else "mdi:cloud-off"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_is_on = self._compute_is_on()
+        self._attr_icon = self._compute_icon()
 
 
 # ===========================
@@ -413,8 +428,7 @@ class VeeamRepositoryOnlineStatusSensor(VeeamRepositoryBinarySensorBase):
         self._attr_unique_id = f"{config_entry.entry_id}_repository_{self._repo_id}_online"
         self._attr_name = "Online"
 
-    @property
-    def is_on(self) -> bool | None:
+    def _compute_is_on(self) -> bool | None:
         repo = self._repository()
         if not repo:
             return None
@@ -423,9 +437,13 @@ class VeeamRepositoryOnlineStatusSensor(VeeamRepositoryBinarySensorBase):
             return None
         return bool(value)
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         return "mdi:check-network" if self.is_on else "mdi:close-network"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_is_on = self._compute_is_on()
+        self._attr_icon = self._compute_icon()
 
 
 class VeeamRepositoryOutOfDateSensor(VeeamRepositoryBinarySensorBase):
@@ -441,8 +459,7 @@ class VeeamRepositoryOutOfDateSensor(VeeamRepositoryBinarySensorBase):
         self._attr_unique_id = f"{config_entry.entry_id}_repository_{self._repo_id}_out_of_date"
         self._attr_name = "Out of Date"
 
-    @property
-    def is_on(self) -> bool | None:
+    def _compute_is_on(self) -> bool | None:
         repo = self._repository()
         if not repo:
             return None
@@ -451,9 +468,13 @@ class VeeamRepositoryOutOfDateSensor(VeeamRepositoryBinarySensorBase):
             return None
         return bool(value)
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         return "mdi:alert-octagon" if self.is_on else "mdi:check-decagram"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_is_on = self._compute_is_on()
+        self._attr_icon = self._compute_icon()
 
 
 class VeeamRepositoryImmutableSensor(VeeamRepositoryBinarySensorBase):
@@ -466,8 +487,7 @@ class VeeamRepositoryImmutableSensor(VeeamRepositoryBinarySensorBase):
         self._attr_unique_id = f"{config_entry.entry_id}_repository_{self._repo_id}_immutable"
         self._attr_name = "Immutable"
 
-    @property
-    def is_on(self) -> bool | None:
+    def _compute_is_on(self) -> bool | None:
         repo = self._repository()
         if not repo:
             return None
@@ -476,15 +496,19 @@ class VeeamRepositoryImmutableSensor(VeeamRepositoryBinarySensorBase):
             return None
         return bool(value)
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         # RepositorySettings or RetentionSettings; reported from API 1.3-rev3 (VBR 13.2)
         mode = (self._repository() or {}).get("immutability_mode")
         return {"immutability_mode": mode} if mode else {}
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         return "mdi:lock" if self.is_on else "mdi:lock-open"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_is_on = self._compute_is_on()
+        self._attr_icon = self._compute_icon()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
 class VeeamRepositoryAccessibleSensor(VeeamRepositoryBinarySensorBase):
@@ -500,8 +524,7 @@ class VeeamRepositoryAccessibleSensor(VeeamRepositoryBinarySensorBase):
         self._attr_unique_id = f"{config_entry.entry_id}_repository_{self._repo_id}_accessible"
         self._attr_name = "Accessible"
 
-    @property
-    def is_on(self) -> bool | None:
+    def _compute_is_on(self) -> bool | None:
         repo = self._repository()
         if not repo:
             return None
@@ -510,9 +533,13 @@ class VeeamRepositoryAccessibleSensor(VeeamRepositoryBinarySensorBase):
             return None
         return bool(value)
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         return "mdi:folder-open" if self.is_on else "mdi:folder-lock"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_is_on = self._compute_is_on()
+        self._attr_icon = self._compute_icon()
 
 
 class VeeamRepositoryCapacityWarningSensor(VeeamRepositoryBinarySensorBase):
@@ -529,16 +556,19 @@ class VeeamRepositoryCapacityWarningSensor(VeeamRepositoryBinarySensorBase):
         )
         self._attr_name = "Capacity Warning"
 
-    @property
-    def is_on(self) -> bool | None:
+    def _compute_is_on(self) -> bool | None:
         free_percent = self._get_free_space_percent()
         if free_percent is None:
             return None
         return free_percent < 15
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         return "mdi:alert" if self.is_on else "mdi:check-circle"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_is_on = self._compute_is_on()
+        self._attr_icon = self._compute_icon()
 
 
 class VeeamRepositoryCapacityCriticalSensor(VeeamRepositoryBinarySensorBase):
@@ -555,16 +585,19 @@ class VeeamRepositoryCapacityCriticalSensor(VeeamRepositoryBinarySensorBase):
         )
         self._attr_name = "Capacity Critical"
 
-    @property
-    def is_on(self) -> bool | None:
+    def _compute_is_on(self) -> bool | None:
         free_percent = self._get_free_space_percent()
         if free_percent is None:
             return None
         return free_percent < 5
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         return "mdi:alert-circle" if self.is_on else "mdi:check-circle"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_is_on = self._compute_is_on()
+        self._attr_icon = self._compute_icon()
 
 
 # ===========================
@@ -582,10 +615,13 @@ class VeeamHAClusterOnlineSensor(VeeamHAClusterBinarySensorBase):
         self._attr_unique_id = f"{config_entry.entry_id}_ha_cluster_online"
         self._attr_name = "Online"
 
-    @property
-    def is_on(self) -> bool | None:
+    def _compute_is_on(self) -> bool | None:
         cluster = self._cluster()
         return cluster.get("is_online") if cluster else None
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_is_on = self._compute_is_on()
 
 
 class VeeamHAClusterFailoverInProgressSensor(VeeamHAClusterBinarySensorBase):
@@ -598,14 +634,17 @@ class VeeamHAClusterFailoverInProgressSensor(VeeamHAClusterBinarySensorBase):
         self._attr_unique_id = f"{config_entry.entry_id}_ha_cluster_failover_in_progress"
         self._attr_name = "Failover In Progress"
 
-    @property
-    def is_on(self) -> bool | None:
+    def _compute_is_on(self) -> bool | None:
         cluster = self._cluster()
         return cluster.get("is_failover_in_progress") if cluster else None
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         return "mdi:swap-horizontal-bold" if self.is_on else "mdi:swap-horizontal"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_is_on = self._compute_is_on()
+        self._attr_icon = self._compute_icon()
 
 
 class VeeamHAClusterMaintenanceSensor(VeeamHAClusterBinarySensorBase):
@@ -619,14 +658,17 @@ class VeeamHAClusterMaintenanceSensor(VeeamHAClusterBinarySensorBase):
         self._attr_unique_id = f"{config_entry.entry_id}_ha_cluster_maintenance"
         self._attr_name = "Maintenance In Progress"
 
-    @property
-    def is_on(self) -> bool | None:
+    def _compute_is_on(self) -> bool | None:
         cluster = self._cluster()
         return cluster.get("is_maintenance_in_progress") if cluster else None
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         return "mdi:wrench-clock" if self.is_on else "mdi:wrench"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_is_on = self._compute_is_on()
+        self._attr_icon = self._compute_icon()
 
 
 class VeeamProxyOnlineSensor(VeeamProxyBinarySensorBase):
@@ -639,10 +681,13 @@ class VeeamProxyOnlineSensor(VeeamProxyBinarySensorBase):
         self._attr_unique_id = f"{config_entry.entry_id}_proxy_{self._proxy_id}_online"
         self._attr_name = "Online"
 
-    @property
-    def is_on(self) -> bool | None:
+    def _compute_is_on(self) -> bool | None:
         proxy = self._proxy()
         return proxy.get("is_online") if proxy else None
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_is_on = self._compute_is_on()
 
 
 class VeeamProxyEnabledSensor(VeeamProxyBinarySensorBase):
@@ -657,16 +702,19 @@ class VeeamProxyEnabledSensor(VeeamProxyBinarySensorBase):
         self._attr_unique_id = f"{config_entry.entry_id}_proxy_{self._proxy_id}_enabled"
         self._attr_name = "Enabled"
 
-    @property
-    def is_on(self) -> bool | None:
+    def _compute_is_on(self) -> bool | None:
         proxy = self._proxy()
         if not proxy or proxy.get("is_disabled") is None:
             return None
         return not proxy["is_disabled"]
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         return "mdi:play-circle" if self.is_on else "mdi:pause-circle"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_is_on = self._compute_is_on()
+        self._attr_icon = self._compute_icon()
 
 
 class VeeamProxyOutOfDateSensor(VeeamProxyBinarySensorBase):
@@ -680,10 +728,13 @@ class VeeamProxyOutOfDateSensor(VeeamProxyBinarySensorBase):
         self._attr_unique_id = f"{config_entry.entry_id}_proxy_{self._proxy_id}_out_of_date"
         self._attr_name = "Out Of Date"
 
-    @property
-    def is_on(self) -> bool | None:
+    def _compute_is_on(self) -> bool | None:
         proxy = self._proxy()
         return proxy.get("is_out_of_date") if proxy else None
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_is_on = self._compute_is_on()
 
 
 # ===========================
@@ -691,7 +742,7 @@ class VeeamProxyOutOfDateSensor(VeeamProxyBinarySensorBase):
 # ===========================
 
 
-class VeeamMalwareDetectedSensor(VeeamSecurityMixin, CoordinatorEntity, BinarySensorEntity):
+class VeeamMalwareDetectedSensor(VeeamSecurityMixin, VeeamEntity, BinarySensorEntity):
     """Problem while any backed-up object is marked Infected or Suspicious (1.3-rev2).
 
     The ``objects`` attribute lists the most recently detected ones, for a notification.
@@ -704,18 +755,17 @@ class VeeamMalwareDetectedSensor(VeeamSecurityMixin, CoordinatorEntity, BinarySe
     def __init__(self, coordinator, config_entry):
         CoordinatorEntity.__init__(self, coordinator)
         VeeamSecurityMixin.__init__(self, coordinator, config_entry)
+        self._attr_device_info = self._device_info()
         self._attr_unique_id = f"{config_entry.entry_id}_security_malware_detected"
         self._attr_name = "Malware Detected"
 
-    @property
-    def is_on(self) -> bool | None:
+    def _compute_is_on(self) -> bool | None:
         security = self._security()
         if not security:
             return None
         return bool(security.get("infected") or security.get("suspicious"))
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         security = self._security() or {}
         return {
             "infected": security.get("infected"),
@@ -723,12 +773,17 @@ class VeeamMalwareDetectedSensor(VeeamSecurityMixin, CoordinatorEntity, BinarySe
             "objects": security.get("objects") or [],
         }
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         return "mdi:shield-alert" if self.is_on else "mdi:shield-check"
 
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_is_on = self._compute_is_on()
+        self._attr_icon = self._compute_icon()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
-class VeeamBestPracticesSensor(VeeamSecurityMixin, CoordinatorEntity, BinarySensorEntity):
+
+class VeeamBestPracticesSensor(VeeamSecurityMixin, VeeamEntity, BinarySensorEntity):
     """Problem while the Security & Compliance Analyzer reports any best practice violated."""
 
     endpoint = "security_analyzer"
@@ -738,25 +793,29 @@ class VeeamBestPracticesSensor(VeeamSecurityMixin, CoordinatorEntity, BinarySens
     def __init__(self, coordinator, config_entry):
         CoordinatorEntity.__init__(self, coordinator)
         VeeamSecurityMixin.__init__(self, coordinator, config_entry)
+        self._attr_device_info = self._device_info()
         self._attr_unique_id = f"{config_entry.entry_id}_security_best_practices"
         self._attr_name = "Best Practices"
 
-    @property
-    def is_on(self) -> bool | None:
+    def _compute_is_on(self) -> bool | None:
         analyzer = self._security()
         return bool(analyzer.get("violations")) if analyzer else None
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         analyzer = self._security() or {}
         return {"violating": [p.get("name") for p in analyzer.get("violating") or []]}
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         return "mdi:shield-alert" if self.is_on else "mdi:shield-check"
 
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_is_on = self._compute_is_on()
+        self._attr_icon = self._compute_icon()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
-class VeeamApprovalPendingSensor(VeeamSecurityMixin, CoordinatorEntity, BinarySensorEntity):
+
+class VeeamApprovalPendingSensor(VeeamSecurityMixin, VeeamEntity, BinarySensorEntity):
     """On while a four-eyes approval request awaits a decision (1.3-rev3)."""
 
     endpoint = "approval_events"
@@ -765,19 +824,23 @@ class VeeamApprovalPendingSensor(VeeamSecurityMixin, CoordinatorEntity, BinarySe
     def __init__(self, coordinator, config_entry):
         CoordinatorEntity.__init__(self, coordinator)
         VeeamSecurityMixin.__init__(self, coordinator, config_entry)
+        self._attr_device_info = self._device_info()
         self._attr_unique_id = f"{config_entry.entry_id}_security_approval_pending"
         self._attr_name = "Approval Pending"
 
-    @property
-    def is_on(self) -> bool | None:
+    def _compute_is_on(self) -> bool | None:
         approvals = self._security()
         return bool(approvals.get("pending")) if approvals else None
 
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
         approvals = self._security() or {}
         return {"requests": [r.get("name") for r in approvals.get("requests") or []]}
 
-    @property
-    def icon(self) -> str:
+    def _compute_icon(self) -> str:
         return "mdi:account-clock" if self.is_on else "mdi:account-check"
+
+    def _update_attrs(self) -> None:
+        super()._update_attrs()
+        self._attr_is_on = self._compute_is_on()
+        self._attr_icon = self._compute_icon()
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()

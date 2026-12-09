@@ -6,7 +6,7 @@ import importlib
 import logging
 from uuid import UUID
 
-import voluptuous as vol
+import probatio
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -25,11 +25,11 @@ from .move_copy import (
 
 _LOGGER = logging.getLogger(__name__)
 
-MANAGE_MOVE_COPY_SCHEMA = vol.Schema(
+MANAGE_MOVE_COPY_SCHEMA = probatio.Schema(
     {
-        vol.Required(ATTR_CONFIG_ENTRY_ID): cv.string,
-        vol.Required(ATTR_SESSION_ID): cv.string,
-        vol.Required(ATTR_ACTION): vol.In(list(ACTIONS)),
+        probatio.Required(ATTR_CONFIG_ENTRY_ID): cv.string,
+        probatio.Required(ATTR_SESSION_ID): cv.string,
+        probatio.Required(ATTR_ACTION): probatio.In(list(ACTIONS)),
     }
 )
 
@@ -120,7 +120,6 @@ def async_setup_services(hass: HomeAssistant) -> None:
         DOMAIN,
         SERVICE_MANAGE_MOVE_COPY,
         manage_move_copy_session,
-        # HA 2026.12 types schemas as probatio, which accepts voluptuous ones
-        schema=MANAGE_MOVE_COPY_SCHEMA,  # ty: ignore[invalid-argument-type]
+        schema=MANAGE_MOVE_COPY_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
