@@ -9,11 +9,13 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, Sen
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
+    DOMAIN,
     FEATURE_HA_CLUSTER,
     FEATURE_JOBS,
     FEATURE_LICENSE,
@@ -44,6 +46,23 @@ _LOGGER = logging.getLogger(__name__)
 
 # Limit parallel updates to avoid overwhelming the Veeam API
 PARALLEL_UPDATES = 1
+
+
+APPLIANCE_EVENT_SENSORS = ("security_last_appliance_event", "security_appliance_events_24h")
+
+
+def _drop_appliance_event_sensors(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Remove the appliance event sensors from a Windows server that has reported no event.
+
+    A Windows server reports appliance events only if it manages Infrastructure or Hardened
+    Appliances. 0.9.0 created the sensors regardless, and they stayed unknown at 0.
+    """
+    registry = er.async_get(hass)
+    for suffix in APPLIANCE_EVENT_SENSORS:
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_{suffix}")
+        if entity_id is not None:
+            _LOGGER.info("Removing %s: this Windows server has no appliance events", entity_id)
+            registry.async_remove(entity_id)
 
 
 async def async_setup_entry(
@@ -319,6 +338,12 @@ async def async_setup_entry(
                 ]
             )
             appliance_events_added = True
+        if (
+            not appliance_events_added
+            and coordinator.data.get("appliance_events") is None
+            and (coordinator.data.get("server_info") or {}).get("platform") == "Windows"
+        ):
+            _drop_appliance_event_sensors(hass, entry)
 
         if new_entities:
             _LOGGER.debug("Adding %d Veeam sensors", len(new_entities))
