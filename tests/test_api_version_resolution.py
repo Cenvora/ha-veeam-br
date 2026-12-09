@@ -31,8 +31,9 @@ SUPPORTED = {
     "1.3-rev0": "v1_3_rev0",
     "1.3-rev1": "v1_3_rev1",
     "1.3-rev2": "v1_3_rev2",
+    "1.3-rev3": "v1_3_rev3",
 }
-DEFAULT = "1.3-rev2"
+DEFAULT = "1.3-rev3"
 
 
 RESOLVER_NAMES = ("async_resolve_api_version", "_async_server_answers", "ServerUnreachableError")

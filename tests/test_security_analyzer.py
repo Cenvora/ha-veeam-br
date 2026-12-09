@@ -91,8 +91,15 @@ async def test_violations_and_the_last_run_are_reported(
     violations = hass.states.get(VIOLATIONS)
     assert violations.state == "1"
     assert violations.attributes["violating"] == [
-        {"id": IMMUTABLE, "name": "Immutable backups are used", "note": "Remediation planned"}
+        {
+            "id": IMMUTABLE,
+            "name": "Immutable backups are used",
+            "note": "Remediation planned",
+            "group": None,
+            "type": None,
+        }
     ]
+    assert violations.attributes["by_group"] == {}
     assert violations.attributes["by_status"] == {"Violation": 1, "OK": 1, "Suppressed": 1}
     assert state(hass, PROBLEM) == STATE_ON
     assert hass.states.get(PROBLEM).attributes["violating"] == ["Immutable backups are used"]
@@ -202,7 +209,7 @@ async def test_an_account_without_the_role_is_not_asked_again(
 ) -> None:
     server.responses[PRACTICES] = error(403, "Access denied")
     entry = make_entry()
-    with caplog.at_level(logging.INFO, logger="custom_components.veeam_br"):
+    with caplog.at_level(logging.WARNING, logger="custom_components.veeam_br"):
         await setup(hass, entry)
         await refresh(hass, entry)
 
@@ -244,3 +251,19 @@ async def test_every_revision_has_it(
 
     assert state(hass, VIOLATIONS) == "1"
     assert state(hass, BUTTON) is not None
+
+
+async def test_the_paged_shape_of_api_1_3_rev3_is_read(
+    hass: HomeAssistant, server  # noqa: F811
+) -> None:
+    """VBR 13.2 (API 1.3-rev3) returns the checks under "data", with pagination, not "items"."""
+    server.responses[PRACTICES] = SimpleNamespace(
+        data=[practice(IMMUTABLE, "Immutable", "Violation"), practice(MFA, "MFA", "Ok")],
+        pagination=SimpleNamespace(total=2, count=2, skip=0, limit=200),
+    )
+    entry = make_entry(api_version="1.3-rev3")
+    await setup(hass, entry)
+
+    assert state(hass, VIOLATIONS) == "1"
+    assert state(hass, PROBLEM) == STATE_ON
+    assert state(hass, BUTTON) not in (None, STATE_UNAVAILABLE)

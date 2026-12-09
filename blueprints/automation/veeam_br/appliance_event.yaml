@@ -1,0 +1,85 @@
+blueprint:
+  name: Veeam Software Appliance event
+  description: >-
+    Notify when a Veeam Software Appliance (the hardened Linux appliance VBR 13 runs on)
+    reports a security event to the backup server.
+
+    Reacts to the integration's `veeam_br_appliance_event` event, so there is no entity to
+    pick. Events already on the server when Home Assistant starts are not announced; the
+    Security device's **Last Appliance Event** and **Appliance Events (24h)** sensors cover
+    those.
+
+    Requires Veeam B&R 13.2, the `1.3-rev3` API version, and an account with the Backup
+    Administrator or Security Administrator role.
+  domain: automation
+  source_url: https://github.com/Cenvora/ha-veeam-br/blob/main/blueprints/automation/veeam_br/appliance_event.yaml
+  author: Cenvora
+  input:
+    severities:
+      name: Severities to notify on
+      description: Warning is the one to act on; Info records routine activity.
+      default:
+        - Warning
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: Warning
+              value: Warning
+            - label: Info
+              value: Info
+    veeam_server:
+      name: Veeam server
+      description: Optional. Only notify about this server; leave empty for every server.
+      default: ""
+      selector:
+        config_entry:
+          integration: veeam_br
+    notification_action:
+      name: Notification action
+      description: >-
+        What to run. Available variables: `event_name` (includes the appliance's host name),
+        `description`, `severity`, `created_by` (empty for events the appliance raised
+        itself), `creation_time`, `event_id`, `entry_id`, `server_name`, `event_data` (the
+        whole event), and ready-made `title` and `message`.
+      selector:
+        action:
+
+# One poll can bring several events
+mode: queued
+max: 25
+
+triggers:
+  - trigger: event
+    event_type: veeam_br_appliance_event
+
+variables:
+  severities: !input severities
+  veeam_server: !input veeam_server
+  event_data: "{{ trigger.event.data }}"
+  entry_id: "{{ trigger.event.data.entry_id }}"
+  server_name: "{{ config_entry_attr(entry_id, 'title') or '' if entry_id else '' }}"
+  event_id: "{{ trigger.event.data.id }}"
+  event_name: "{{ trigger.event.data.name or 'Appliance event' }}"
+  description: "{{ trigger.event.data.description or '' }}"
+  # ESoftwareApplianceEventSeverity is Info / Warning. Compared lower-cased, as the other
+  # blueprints do, in case a revision changes the casing.
+  severity: "{{ trigger.event.data.severity or 'Unknown' }}"
+  created_by: "{{ trigger.event.data.created_by or '' }}"
+  creation_time: "{{ trigger.event.data.creation_time or '' }}"
+  title: "Veeam appliance {{ severity | lower }}: {{ event_name }}"
+  message: >-
+    {{ event_name }}
+    {%- if creation_time and as_timestamp(creation_time, none) is not none %}
+    at {{ as_timestamp(creation_time) | timestamp_custom('%Y-%m-%d %H:%M') }}{% endif %}
+    {%- if created_by %}, by {{ created_by }}{% endif %}.
+    {%- if description %} {{ description }}{% endif %}
+    {%- if server_name %} Server: {{ server_name }}.{% endif %}
+
+conditions:
+  - condition: template
+    value_template: "{{ not veeam_server or entry_id == veeam_server }}"
+  - condition: template
+    value_template: "{{ severity | lower in severities | map('lower') | list }}"
+
+actions: !input notification_action

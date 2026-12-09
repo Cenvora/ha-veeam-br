@@ -425,6 +425,44 @@ def test_hlr_immutability_logic():
     assert immutability("AzureBlob", {}) == (None, None)
 
 
+def test_repository_immutability_mode():
+    """1.3-rev3 says how an immutable repository's lock is set, wherever immutability lives."""
+    import ast
+    from pathlib import Path
+
+    init_path = Path(__file__).parent.parent / "custom_components" / "veeam_br" / "__init__.py"
+    tree = ast.parse(init_path.read_text(encoding="utf-8"))
+    nodes = [
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == "_repository_immutability_mode"
+    ]
+    namespace = {}
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), str(init_path), "exec"), namespace)
+    mode = namespace["_repository_immutability_mode"]
+
+    # Object storage: bucket.immutability, or container.immutability for Azure
+    bucket = {
+        "bucket": {"immutability": {"isEnabled": True, "immutabilityMode": "RetentionSettings"}}
+    }
+    assert mode(bucket) == "RetentionSettings"
+    container = {"container": {"immutability": {"immutabilityMode": "RepositorySettings"}}}
+    assert mode(container) == "RepositorySettings"
+    # Data Domain / StoreOnce: repository.immutability
+    dd = {"repository": {"immutability": {"immutabilityMode": "RepositorySettings"}}}
+    assert mode(dd) == "RepositorySettings"
+    # Linux hardened and local: directly in repository
+    hardened = {
+        "repository": {"makeRecentBackupsImmutableDays": 7, "immutabilityMode": "RetentionSettings"}
+    }
+    assert mode(hardened) == "RetentionSettings"
+    # Before 1.3-rev3, or nothing to say
+    assert mode({"repository": {"makeRecentBackupsImmutableDays": 7}}) is None
+    assert mode({"repository": {"immutabilityMode": ""}}) is None
+    assert mode({}) is None
+    assert mode(None) is None
+
+
 def test_api_v1_2_rev1_jobs_error_handling():
     """Test that one job failing to parse does not lose the others.
 
@@ -568,13 +606,14 @@ def _load_const():
     return module
 
 
-def test_api_1_3_rev2_supported():
-    """Test that API version 1.3-rev2 (Veeam B&R 13.1) is supported and is the default."""
+def test_api_1_3_rev3_supported():
+    """Test that API version 1.3-rev3 (Veeam B&R 13.2) is supported and is the default."""
     const = _load_const()
 
     assert const.API_VERSIONS["1.3-rev2"] == "v1_3_rev2"
-    assert const.DEFAULT_API_VERSION == "1.3-rev2", "Default API version should be the newest"
-    assert const.DEFAULT_API_MODULE == "v1_3_rev2"
+    assert const.API_VERSIONS["1.3-rev3"] == "v1_3_rev3"
+    assert const.DEFAULT_API_VERSION == "1.3-rev3", "Default API version should be the newest"
+    assert const.DEFAULT_API_MODULE == "v1_3_rev3"
 
 
 def test_manifest_requires_a_recent_enough_veeam_br():
@@ -593,6 +632,7 @@ def test_manifest_requires_a_recent_enough_veeam_br():
     requirement = next(r for r in manifest["requirements"] if r.startswith("veeam-br"))
 
     # Floors we depend on, newest first:
+    #   0.6.0 — the v1_3_rev3 SDK (VBR 13.2), which auto detection picks on 13.2 servers
     #   0.5.1 — veeam_br.exceptions (tell a refused password from a dropped session), the
     #           VeeamClient timeout, and client.close()
     #   0.5.0 — veeam_br.discovery.detect_rest_api, used to name the port that answered
@@ -600,7 +640,7 @@ def test_manifest_requires_a_recent_enough_veeam_br():
     #   0.3.1 — VeeamClient recovers from a refused token refresh instead of leaving a
     #           dead session behind (issue #82)
     #   0.3.0 — first release shipping the v1_3_rev2 SDK
-    minimum = (0, 5, 1)
+    minimum = (0, 6, 0)
 
     match = re.search(r">=\s*(\d+)\.(\d+)\.(\d+)", requirement)
     assert match, f"veeam-br requirement should pin a minimum version, got {requirement}"

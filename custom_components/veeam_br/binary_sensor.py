@@ -83,6 +83,7 @@ async def async_setup_entry(
     ha_cluster_added = False
     malware_detected_added = False
     best_practices_added = False
+    approval_pending_added = False
 
     @callback
     def _sync_entities() -> None:
@@ -91,6 +92,7 @@ async def async_setup_entry(
         nonlocal ha_cluster_added
         nonlocal malware_detected_added
         nonlocal best_practices_added
+        nonlocal approval_pending_added
 
         if not coordinator.data:
             return
@@ -181,6 +183,10 @@ async def async_setup_entry(
         if not best_practices_added and coordinator.data.get("security_analyzer") is not None:
             new_entities.append(VeeamBestPracticesSensor(coordinator, entry))
             best_practices_added = True
+        # 1.3-rev3, for an account the server lets ask: None otherwise
+        if not approval_pending_added and coordinator.data.get("approval_events") is not None:
+            new_entities.append(VeeamApprovalPendingSensor(coordinator, entry))
+            approval_pending_added = True
 
         if new_entities:
             _drop_superseded_sensor_entities(hass, entry, new_entities)
@@ -471,6 +477,12 @@ class VeeamRepositoryImmutableSensor(VeeamRepositoryBinarySensorBase):
         return bool(value)
 
     @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        # RepositorySettings or RetentionSettings; reported from API 1.3-rev3 (VBR 13.2)
+        mode = (self._repository() or {}).get("immutability_mode")
+        return {"immutability_mode": mode} if mode else {}
+
+    @property
     def icon(self) -> str:
         return "mdi:lock" if self.is_on else "mdi:lock-open"
 
@@ -742,3 +754,30 @@ class VeeamBestPracticesSensor(VeeamSecurityMixin, CoordinatorEntity, BinarySens
     @property
     def icon(self) -> str:
         return "mdi:shield-alert" if self.is_on else "mdi:shield-check"
+
+
+class VeeamApprovalPendingSensor(VeeamSecurityMixin, CoordinatorEntity, BinarySensorEntity):
+    """On while a four-eyes approval request awaits a decision (1.3-rev3)."""
+
+    endpoint = "approval_events"
+    _attr_has_entity_name = True
+
+    def __init__(self, coordinator, config_entry):
+        CoordinatorEntity.__init__(self, coordinator)
+        VeeamSecurityMixin.__init__(self, coordinator, config_entry)
+        self._attr_unique_id = f"{config_entry.entry_id}_security_approval_pending"
+        self._attr_name = "Approval Pending"
+
+    @property
+    def is_on(self) -> bool | None:
+        approvals = self._security()
+        return bool(approvals.get("pending")) if approvals else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        approvals = self._security() or {}
+        return {"requests": [r.get("name") for r in approvals.get("requests") or []]}
+
+    @property
+    def icon(self) -> str:
+        return "mdi:account-clock" if self.is_on else "mdi:account-check"

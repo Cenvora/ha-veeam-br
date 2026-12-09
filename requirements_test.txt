@@ -3,6 +3,5 @@ pytest>=7.4.0
 pytest-asyncio>=0.21.0
 pytest-homeassistant-custom-component>=0.13.0
 # The SDK itself: without it the tests that exercise the generated models are skipped.
-# The manifest requires 0.5.1 (VeeamClient timeout, veeam_br.exceptions); raise this floor to
-# match once 0.5.1 is published to PyPI.
-veeam-br>=0.5.1,<1.0.0
+# Keep this floor in step with the manifest (0.6.0 adds API 1.3-rev3, served by VBR 13.2).
+veeam-br>=0.6.0,<1.0.0
