@@ -2,7 +2,7 @@
 # Home Assistant's own test package (it replaces pytest-homeassistant-custom-component, which
 # stopped at 2026.10.4). It pins homeassistant, pytest and pytest-asyncio; bump it with each
 # Home Assistant release so the tests and the type check run against the HA users run.
-pytest-homeassistant==2026.12.1
+pytest-homeassistant==2026.12.2
 # The SDK itself: without it the tests that exercise the generated models are skipped.
 # Keep this floor in step with the manifest (0.7.0 moves to httpx2, as Home Assistant 2026.11 did).
 veeam-br>=0.7.0,<1.0.0
