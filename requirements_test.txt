@@ -5,4 +5,4 @@
 pytest-homeassistant==2026.12.1
 # The SDK itself: without it the tests that exercise the generated models are skipped.
 # Keep this floor in step with the manifest (1.0 is the Rust-core SDK).
-veeam-br>=1.0.0a1,<2
+veeam-br>=1.0.0,<2

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -771,9 +771,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # Helper function to safely get datetime
     def get_datetime_value(dt_val):
-        """Extract datetime value, handling UNSET."""
+        """Extract datetime value, handling UNSET.
+
+        Appliance events come without a zone; HA rejects naive timestamps, so take them as
+        UTC (the appliances' clock).
+        """
         if dt_val is None or dt_val is UNSET:
             return None
+        if isinstance(dt_val, datetime) and dt_val.tzinfo is None:
+            return dt_val.replace(tzinfo=timezone.utc)
         return dt_val
 
     # Helper to safely get UUID as string
