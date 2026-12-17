@@ -28,6 +28,7 @@ from pytest_homeassistant.common import MockConfigEntry  # noqa: E402
 from veeam_br import AuthError, SessionError, TransportError  # noqa: E402
 
 from custom_components.veeam_br.api_version import ServerUnreachableError  # noqa: E402
+from custom_components.veeam_br.auth_grace import AUTH_GRACE  # noqa: E402
 from custom_components.veeam_br.const import DOMAIN  # noqa: E402
 
 HOST = "vbr01.example.com"
@@ -254,6 +255,14 @@ async def refresh(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     await hass.async_block_till_done()
 
 
+PAST_GRACE = AUTH_GRACE + timedelta(minutes=1)
+
+
+def reauth_started(hass: HomeAssistant) -> bool:
+    flows = hass.config_entries.flow.async_progress()
+    return any(flow["context"]["source"] == SOURCE_REAUTH for flow in flows)
+
+
 def state(hass: HomeAssistant, entity_id: str) -> str | None:
     current = hass.states.get(entity_id)
     return current.state if current else None
@@ -306,15 +315,51 @@ async def test_client_gets_a_timeout_and_the_tls_setting(hass: HomeAssistant, se
     assert client.verify_ssl is False
 
 
-async def test_refused_login_asks_for_new_credentials(hass: HomeAssistant, server) -> None:
+async def test_a_first_refused_login_is_retried(hass: HomeAssistant, server) -> None:
+    """A restarting server refuses good credentials for a while, so don't ask yet."""
     server.connect_error = AuthError("Veeam login failed", 401)
     entry = make_entry()
     await setup(hass, entry)
 
-    assert entry.state is ConfigEntryState.SETUP_ERROR
-    flows = hass.config_entries.flow.async_progress()
-    assert any(flow["context"]["source"] == SOURCE_REAUTH for flow in flows)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert not reauth_started(hass)
     assert FakeClient.instances[-1].closed
+
+
+async def test_refused_login_asks_for_new_credentials_after_the_grace(
+    hass: HomeAssistant, server, freezer
+) -> None:
+    server.connect_error = AuthError("Veeam login failed", 401)
+    entry = make_entry()
+    await setup(hass, entry)
+
+    freezer.tick(PAST_GRACE)
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert reauth_started(hass)
+    assert FakeClient.instances[-1].closed
+
+
+async def test_a_login_ends_the_grace(hass: HomeAssistant, server, freezer) -> None:
+    """Refusals either side of a good login are separate restarts, each with a grace."""
+    server.connect_error = AuthError("Veeam login failed", 401)
+    entry = make_entry()
+    await setup(hass, entry)
+
+    server.connect_error = None
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+
+    freezer.tick(PAST_GRACE)
+    server.connect_error = AuthError("Veeam login failed", 401)
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert not reauth_started(hass)
 
 
 @pytest.mark.parametrize(
@@ -507,16 +552,20 @@ async def test_a_rejected_session_is_retried_once(hass: HomeAssistant, server) -
     assert entry.runtime_data["coordinator"].last_update_success
 
 
-async def test_refused_credentials_mid_poll_start_reauth(hass: HomeAssistant, server) -> None:
+async def test_refused_credentials_mid_poll_start_reauth_after_the_grace(
+    hass: HomeAssistant, server, freezer
+) -> None:
     entry = make_entry()
     await setup(hass, entry)
 
     server.responses[("jobs", "get_all_jobs_states")] = AuthError("refused", 401)
     await refresh(hass, entry)
-    await hass.async_block_till_done()
+    assert not entry.runtime_data["coordinator"].last_update_success
+    assert not reauth_started(hass)
 
-    flows = hass.config_entries.flow.async_progress()
-    assert any(flow["context"]["source"] == SOURCE_REAUTH for flow in flows)
+    freezer.tick(PAST_GRACE)
+    await refresh(hass, entry)
+    assert reauth_started(hass)
 
 
 async def test_connected_reads_off_when_nothing_answers(hass: HomeAssistant, server) -> None:

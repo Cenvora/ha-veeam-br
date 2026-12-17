@@ -18,6 +18,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .api_version import ServerUnreachableError, async_resolve_api_version
+from .auth_grace import auth_accepted, auth_refusal_is_final
 from .const import (
     API_VERSIONS,
     AUTO_API_VERSION,
@@ -708,12 +709,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             await veeam_client.connect()
     except AuthError as err:
         await veeam_client.close()
+        if not auth_refusal_is_final(hass, entry.entry_id):
+            # A restarting server refuses good credentials for a while: retry first
+            raise ConfigEntryNotReady(
+                f"Veeam refused the credentials for {host}; retrying in case it is still "
+                f"starting up: {err}"
+            ) from err
         raise ConfigEntryAuthFailed(f"Veeam rejected the credentials for {host}: {err}") from err
     except Exception as err:  # transport errors, timeouts, anything else: try again later
         await veeam_client.close()
         raise ConfigEntryNotReady(
             f"Could not log in to {host}:{port}: {describe_error(err)}"
         ) from err
+    auth_accepted(hass, entry.entry_id)
 
     ha_cluster_supported = check_api_feature_availability(api_version, FEATURE_HA_CLUSTER)
     _LOGGER.debug("HA cluster endpoints available on %s: %s", api_version, ha_cluster_supported)
@@ -1706,15 +1714,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         try:
             try:
                 async with asyncio.timeout(UPDATE_TIMEOUT):
-                    return await poll()
+                    data = await poll()
             except SessionError as err:
                 # The SDK has already dropped the session, so the retry logs in afresh. A
                 # second rejection in a row is reported as an ordinary failed update.
                 _LOGGER.debug("Session rejected mid-poll (%s); retrying once", err)
                 async with asyncio.timeout(UPDATE_TIMEOUT):
-                    return await poll()
+                    data = await poll()
         except AuthError as err:
-            # Reaching here means the password login itself was refused: ask for new ones
+            # Reaching here means the password login itself was refused. A restarting
+            # server refuses good credentials for a while, so ask for new ones only once
+            # refusals have gone on past the grace period.
+            if not auth_refusal_is_final(hass, entry.entry_id):
+                raise UpdateFailed(
+                    "Veeam refused the credentials; retrying in case it is still starting up: "
+                    f"{err}"
+                ) from err
             raise ConfigEntryAuthFailed(f"Veeam rejected the credentials: {err}") from err
         except UpdateFailed:
             raise
@@ -1724,6 +1739,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             # When an update fails, the coordinator retains the last successful data,
             # so diagnostic sensors will continue to show the last successful poll time
             raise UpdateFailed(f"Error communicating with API: {describe_error(err)}") from err
+        auth_accepted(hass, entry.entry_id)
+        return data
 
     coordinator = DataUpdateCoordinator(
         hass,
@@ -1807,6 +1824,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     Deleted here rather than on unload, which also runs on every reload — the warning would
     otherwise disappear and come back on each restart.
     """
+    auth_accepted(hass, entry.entry_id)
     ir.async_delete_issue(hass, DOMAIN, _license_issue_id(entry))
     for state in (LICENSE_EXPIRING, LICENSE_EXPIRED):
         ir.async_delete_issue(hass, DOMAIN, _expiration_issue_id(entry, state))
