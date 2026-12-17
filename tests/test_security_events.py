@@ -11,7 +11,6 @@ from types import SimpleNamespace
 import pytest
 
 pytest.importorskip("pytest_homeassistant")
-pytest.importorskip("veeam_br.exceptions", reason="needs veeam-br 0.5.1")
 
 from homeassistant.const import STATE_OFF, STATE_ON  # noqa: E402
 from homeassistant.core import HomeAssistant  # noqa: E402

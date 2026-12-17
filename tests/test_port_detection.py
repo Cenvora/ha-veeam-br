@@ -12,9 +12,9 @@ a stubbed veeam_br.discovery.
 import ast
 import asyncio
 import json
-from pathlib import Path
 import sys
 import types
+from pathlib import Path
 
 import pytest
 
@@ -33,15 +33,9 @@ def load_finder(endpoint=None, raises=None, record=None):
         if isinstance(node, ast.AsyncFunctionDef) and node.name == "async_find_working_port"
     )
 
-    async def detect_rest_api(host, *, ports=None, versions=None, verify_ssl=True, **kwargs):
+    async def detect_rest_api(host, *, ports=None, verify_tls=True, timeout=8.0):
         if record is not None:
-            record.update(
-                host=host,
-                ports=ports,
-                versions=versions,
-                verify_ssl=verify_ssl,
-                client=kwargs.get("client"),
-            )
+            record.update(host=host, ports=ports, verify_ssl=verify_tls, timeout=timeout)
         if raises is not None:
             raise raises
         return endpoint
@@ -60,8 +54,7 @@ def load_finder(endpoint=None, raises=None, record=None):
         "_LOGGER": types.SimpleNamespace(debug=lambda *a, **k: None),
         "Any": object,
         "HomeAssistant": object,
-        # Home Assistant's shared client, reused so no SSL context is built on the loop
-        "get_async_client": lambda hass, verify_ssl=True: ("shared-client", verify_ssl),
+        "REQUEST_TIMEOUT": 30,
     }
     exec(
         compile(ast.Module(body=[func], type_ignores=[]), str(CONFIG_FLOW_PATH), "exec"),
@@ -97,7 +90,6 @@ def test_only_the_other_ports_are_probed():
 
     assert record["ports"] == [443], "should skip the port already known to fail"
     assert record["host"] == "vbr.example.com"
-    assert record["versions"] == list(SUPPORTED)
 
 
 def test_a_custom_port_still_gets_both_well_known_ports_probed():
@@ -116,7 +108,6 @@ def test_verify_ssl_is_passed_through():
     asyncio.run(finder(object(), data(verify_ssl=False), 443))
 
     assert record["verify_ssl"] is False
-    assert record["client"] == ("shared-client", False), "should reuse Home Assistant's client"
 
 
 def test_no_answer_gives_no_advice():
@@ -151,8 +142,7 @@ def test_an_older_library_degrades_to_the_generic_error():
         "_LOGGER": types.SimpleNamespace(debug=lambda *a, **k: None),
         "Any": object,
         "HomeAssistant": object,
-        # Home Assistant's shared client, reused so no SSL context is built on the loop
-        "get_async_client": lambda hass, verify_ssl=True: ("shared-client", verify_ssl),
+        "REQUEST_TIMEOUT": 30,
     }
     exec(
         compile(ast.Module(body=[func], type_ignores=[]), str(CONFIG_FLOW_PATH), "exec"),
@@ -181,9 +171,9 @@ def test_wrong_port_is_caught_before_connection_error():
     assert "class WrongPortError(ConnectionError)" in content
 
     # Every handler pair must test the subclass first, or the advice is never shown
-    assert (
-        content.count('errors["base"] = "wrong_port"') == 4
-    ), "all four flows (user, reconfigure, reauth, options) should surface it"
+    assert content.count('errors["base"] = "wrong_port"') == 4, (
+        "all four flows (user, reconfigure, reauth, options) should surface it"
+    )
 
     handlers = [
         line.strip()

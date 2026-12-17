@@ -13,9 +13,9 @@ veeam_br.discovery.
 import ast
 import asyncio
 import json
-from pathlib import Path
 import sys
 import types
+from pathlib import Path
 
 import pytest
 
@@ -61,14 +61,9 @@ def load_resolver(detected=None, raises=None, record=None, server_answers=True):
     ]
     assert len(nodes) == len(RESOLVER_NAMES), [node.name for node in nodes]
 
-    async def detect_api_version(base_url, *, verify_ssl=True, versions=None, **kwargs):
+    async def detect_api_version(base_url, *, verify_tls=True, ca_pem=None, timeout=8.0):
         if record is not None:
-            record.update(
-                base_url=base_url,
-                verify_ssl=verify_ssl,
-                versions=versions,
-                client=kwargs.get("client"),
-            )
+            record.update(base_url=base_url, verify_ssl=verify_tls, timeout=timeout)
         if raises is not None:
             raise raises
         return detected
@@ -127,15 +122,21 @@ def test_auto_resolves_to_the_detected_version():
     assert resolve(resolver, entry()) == "1.3-rev0"
 
 
-def test_detection_is_told_only_supported_versions():
-    """Probing a version the SDK cannot speak would produce an unusable answer."""
+def test_detection_probes_the_configured_server():
     record = {}
     resolver = load_resolver(detected="1.3-rev1", record=record)
 
     resolve(resolver, entry())
 
-    assert record["versions"] == list(SUPPORTED)
     assert record["base_url"] == "https://vbr.example.com:9419"
+    assert record["timeout"] == 1.0
+
+
+def test_a_detected_version_the_sdk_cannot_speak_falls_back_to_the_default():
+    """A newer server than veeam-br knows must not pin a revision the SDK lacks."""
+    resolver = load_resolver(detected="9.9-rev9")
+
+    assert resolve(resolver, entry()) == DEFAULT
 
 
 def test_verify_ssl_is_passed_through():
@@ -147,16 +148,6 @@ def test_verify_ssl_is_passed_through():
 
     assert record["verify_ssl"] is False
     assert record["client_verify_ssl"] is False
-
-
-def test_detection_reuses_home_assistants_client():
-    """A client of its own would build an SSL context on the event loop."""
-    record = {}
-    resolver = load_resolver(detected="1.3-rev1", record=record)
-
-    resolve(resolver, entry())
-
-    assert isinstance(record["client"], FakeHttpClient)
 
 
 def test_undetectable_server_falls_back_to_the_default():
@@ -213,14 +204,14 @@ def test_the_sentinel_is_stored_not_resolved_away():
     """
     flow = CONFIG_FLOW_PATH.read_text(encoding="utf-8")
 
-    assert (
-        "data[CONF_API_VERSION] = api_version" not in flow
-    ), "validate_input must not write the resolved version back over the user's choice"
+    assert "data[CONF_API_VERSION] = api_version" not in flow, (
+        "validate_input must not write the resolved version back over the user's choice"
+    )
 
     options = flow[flow.index("class VeeamBROptionsFlow") :]
-    assert (
-        'async_create_entry(title="", data=user_input)' in options
-    ), "the options flow should store what was chosen, including auto"
+    assert 'async_create_entry(title="", data=user_input)' in options, (
+        "the options flow should store what was chosen, including auto"
+    )
 
 
 def test_setup_resolves_the_sentinel_on_every_start():
@@ -253,9 +244,9 @@ def test_auto_is_offered_and_is_the_default():
     content = CONFIG_FLOW_PATH.read_text(encoding="utf-8")
 
     assert "[AUTO_API_VERSION, *API_VERSIONS.keys()]" in content
-    assert (
-        content.count("[AUTO_API_VERSION, *API_VERSIONS.keys()]") == 2
-    ), "both the config flow and the options flow should offer auto"
+    assert content.count("[AUTO_API_VERSION, *API_VERSIONS.keys()]") == 2, (
+        "both the config flow and the options flow should offer auto"
+    )
     assert "return api_version_options, AUTO_API_VERSION" in content
 
 

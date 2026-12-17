@@ -3,13 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-import importlib
 import logging
-import sys
 from datetime import timedelta, timezone
 from typing import Any
 
-import httpx2
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME, Platform
 from homeassistant.core import HomeAssistant, callback
@@ -19,10 +16,6 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
-from homeassistant.util.ssl import get_default_context, get_default_no_verify_context
-
-from veeam_br.client import VeeamClient
-from veeam_br.exceptions import VeeamAuthenticationError, VeeamSessionError
 
 from .api_version import ServerUnreachableError, async_resolve_api_version
 from .const import (
@@ -39,13 +32,11 @@ from .const import (
     FEATURE_HA_CLUSTER,
     FEATURE_MALWARE_EVENTS,
     FEATURE_MALWARE_OBJECTS,
-    FEATURE_MANAGE_MOVE_COPY,
     FEATURE_MOVE_COPY_SESSIONS,
     FEATURE_PROXY_STATES,
     FEATURE_RECOVERY_APPLIANCES,
     FEATURE_SECURITY_ANALYZER,
     FEATURE_SECURITY_ANALYZER_LAST_RUN,
-    FEATURE_SECURITY_ANALYZER_START,
     PAGE_LIMIT,
     REQUEST_TIMEOUT,
     UPDATE_INTERVAL,
@@ -76,7 +67,13 @@ from .malware import (
 from .move_copy import EVENT_MOVE_COPY, parse_session, summarize_sessions
 from .pruning import async_prune_stale
 from .recovery_appliances import EVENT_RECOVERY_APPLIANCE, parse_appliance, summarize_appliances
-from .sdk_patches import patch_models as patch_null_values_in_models
+from .sdk import (
+    UNSET,
+    AuthError,
+    SdkClient,
+    SessionError,
+    extra_fields,
+)
 from .security_analyzer import (
     EVENT_BEST_PRACTICE_VIOLATION,
     ViolationTracker,
@@ -104,10 +101,6 @@ _LOGGER = logging.getLogger(__name__)
 PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.BUTTON]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-
-# Failures to reach the server at all, as veeam-br lets them through. TimeoutError is an
-# OSError, so it is covered too.
-TRANSPORT_ERRORS = (httpx2.HTTPError, OSError)
 
 # Safety stop for paging: a server whose pagination never adds up must not loop forever
 MAX_PAGES = 100
@@ -148,13 +141,22 @@ class UnexpectedResponseError(Exception):
     """
 
 
+def _is_error(result: Any) -> bool:
+    """Whether a result is the SDK's Error, not data (a model's raw dict may hold "status")."""
+    return hasattr(result, "error_code")
+
+
 def _refused_by_role(result: Any) -> bool:
     """Whether an Error model is the server refusing this account's role (HTTP 403)."""
+    if not _is_error(result):
+        return False
     extras = getattr(result, "additional_properties", None) or {}
     return isinstance(extras, dict) and extras.get("status") == 403
 
 
 def _not_found(result: Any) -> bool:
+    if not _is_error(result):
+        return False
     extras = getattr(result, "additional_properties", None) or {}
     return isinstance(extras, dict) and extras.get("status") == 404
 
@@ -265,7 +267,7 @@ def _parse_ha_cluster(cluster, get_enum_value, get_uuid_value, serialize_value) 
     }
 
     # Anything Veeam adds later still reaches the diagnostics download
-    for key, value in getattr(cluster, "additional_properties", {}).items():
+    for key, value in extra_fields(cluster, parsed):
         parsed.setdefault(key, serialize_value(value))
 
     return parsed
@@ -646,81 +648,6 @@ def _check_license_expiration(hass: HomeAssistant, entry: ConfigEntry, data: dic
     )
 
 
-def _prepare_sdk(api_version: str, api_module: str) -> Any:
-    """Import everything the coordinator and the platforms use, then patch the models.
-
-    Blocking — imports read the filesystem — so it runs in an executor, as one job to keep
-    setup lean. veeam-br resolves modules with importlib at call time, which would otherwise
-    land on the event loop. Returns the SDK's UNSET sentinel.
-
-    Importing any endpoint imports the whole models package, so patching every model costs
-    nothing extra. The patch teaches them to tolerate nulls and unknown enum values where
-    Veeam's schema promises otherwise; without it a single null timestamp, UUID or nested
-    object empties a whole endpoint (issues #82 and #83).
-    """
-    package = f"veeam_br.{api_module}"
-    unset = importlib.import_module(f"{package}.types").UNSET
-
-    models_package = f"{package}.models"
-    importlib.import_module(models_package)  # imports every model module eagerly
-    try:
-        patched = patch_null_values_in_models(models_package, unset, sys.modules)
-        _LOGGER.debug("Patched %d model modules to tolerate null values", patched)
-    except Exception as err:  # noqa: BLE001 - never block setup over a resilience patch
-        _LOGGER.warning(
-            "Could not patch veeam_br models for null values (%s); jobs, repositories or "
-            "license data may fail to load. See "
-            "https://github.com/Cenvora/ha-veeam-br/issues/83",
-            err,
-        )
-
-    warm_feature_cache(api_version)
-    proxies_endpoint = (
-        "get_all_proxies_states"
-        if check_api_feature_availability(api_version, FEATURE_PROXY_STATES)
-        else "get_all_proxies"
-    )
-
-    modules = [
-        f"{package}.client",
-        f"{package}.api.login.create_token",
-        f"{package}.models.token_login_spec",
-        f"{package}.models.e_login_grant_type",
-        f"{package}.api.jobs.get_all_jobs_states",
-        f"{package}.api.service.get_server_info",
-        f"{package}.api.license_.get_installed_license",
-        f"{package}.api.repositories.get_all_repositories",
-        f"{package}.api.repositories.get_all_repositories_states",
-        f"{package}.api.repositories.get_all_scale_out_repositories",
-        f"{package}.api.proxies.{proxies_endpoint}",
-        f"{package}.api.wan_accelerators.get_all_wan_accelerators",
-    ]
-    if check_api_feature_availability(api_version, FEATURE_HA_CLUSTER):
-        modules.append(f"{package}.api.high_availability_ha_cluster.get_high_availability_cluster")
-    for feature in (
-        FEATURE_MALWARE_EVENTS,
-        FEATURE_MALWARE_OBJECTS,
-        FEATURE_MOVE_COPY_SESSIONS,
-        FEATURE_MANAGE_MOVE_COPY,
-        FEATURE_RECOVERY_APPLIANCES,
-        FEATURE_SECURITY_ANALYZER,
-        FEATURE_SECURITY_ANALYZER_LAST_RUN,
-        FEATURE_SECURITY_ANALYZER_START,
-        FEATURE_APPROVAL_EVENTS,
-        FEATURE_APPLIANCE_EVENTS,
-    ):
-        if check_api_feature_availability(api_version, feature):
-            modules.append(f"{package}.{feature}")
-
-    for module in modules:
-        try:
-            importlib.import_module(module)
-        except ImportError as err:
-            _LOGGER.debug("Could not pre-import %s: %s", module, err)
-
-    return unset
-
-
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the service actions, which name the config entry they act on."""
     async_setup_services(hass)
@@ -763,30 +690,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             f"(supported: {', '.join(API_VERSIONS)}). Choose another in the integration's "
             "options"
         )
-    api_module = API_VERSIONS[api_version]
+    warm_feature_cache(api_version)
 
-    try:
-        UNSET = await hass.async_add_executor_job(_prepare_sdk, api_version, api_module)
-    except ImportError as err:
-        raise ConfigEntryError(f"Failed to import veeam_br {api_module}: {err}") from err
-
-    # A ready-made context: building one loads the CA bundle, which blocks the event loop
-    ssl_context = get_default_context() if verify_ssl else get_default_no_verify_context()
-
-    # VeeamClient handles token refresh itself, and applies the timeout to every request
-    veeam_client = VeeamClient(
-        host=base_url,
+    # The client refreshes its token itself and applies the timeout to every request. TLS
+    # roots load inside the Rust core, off the event loop.
+    veeam_client = SdkClient(
+        base_url=base_url,
         username=entry.data[CONF_USERNAME],
         password=entry.data[CONF_PASSWORD],
         api_version=api_version,
-        verify_ssl=ssl_context,
+        verify_tls=bool(verify_ssl),
         timeout=REQUEST_TIMEOUT,
     )
 
     try:
         async with asyncio.timeout(CONNECT_TIMEOUT):
             await veeam_client.connect()
-    except VeeamAuthenticationError as err:
+    except AuthError as err:
         await veeam_client.close()
         raise ConfigEntryAuthFailed(f"Veeam rejected the credentials for {host}: {err}") from err
     except Exception as err:  # transport errors, timeouts, anything else: try again later
@@ -800,8 +720,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     malware_events_supported = check_api_feature_availability(api_version, FEATURE_MALWARE_EVENTS)
     malware_objects_supported = check_api_feature_availability(api_version, FEATURE_MALWARE_OBJECTS)
-    # Already imported by _prepare_sdk, so this is a lookup rather than a disk read
-    models = importlib.import_module(f"veeam_br.{api_module}.models")
     malware_tracker = MalwareEventTracker()
 
     move_copy_supported = check_api_feature_availability(api_version, FEATURE_MOVE_COPY_SESSIONS)
@@ -846,7 +764,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         """Extract enum value, handling enum members, unknown values kept as str, and UNSET."""
         if enum_val is None or enum_val is UNSET:
             return default
-        # Enum members, and UnknownEnumValue from sdk_patches, both answer .value
+        # Enum members answer .value; the SDK hands back plain strings
         if hasattr(enum_val, "value"):
             return enum_val.value
         return str(enum_val)
@@ -972,7 +890,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         jobs_list = []
         for job in await fetch_all(jobs_api.get_all_jobs_states, "jobs"):
             try:
-                # A null id parses as UNSET (see sdk_patches); entity unique IDs are built
+                # A null id reads as UNSET; entity unique IDs are built
                 # from it, so skip rather than emit "None" ones
                 job_id = get_uuid_value(job.id)
                 if not job_id:
@@ -1077,7 +995,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             states = await fetch_all(
                 repositories_api.get_all_repositories_states, "repository states"
             )
-        except (VeeamAuthenticationError, VeeamSessionError):
+        except (AuthError, SessionError):
             raise
         except Exception as err:  # noqa: BLE001 - the repositories themselves still load
             note_failure("repository_states", err)
@@ -1230,7 +1148,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     sobr_dict["extents"] = extents
 
                 # Add all additional properties from the API response
-                for key, value in (getattr(sobr, "additional_properties", None) or {}).items():
+                for key, value in extra_fields(sobr, sobr_dict):
                     sobr_dict.setdefault(key, serialize_value(value))
 
                 sobr_list.append(sobr_dict)
@@ -1386,15 +1304,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async def fetch_malware_events() -> dict:
         """The last day's malware events, the latest one, and the ones new since last poll."""
         malware_api = veeam_client.api("malware_detection")
-        order = models.ESuspiciousActivityEventsFiltersOrderColumn
         since = dt_util.utcnow() - timedelta(hours=RECENT_HOURS)
         if api_version in DETECTION_TIME_ONLY:
             window = {
                 "detected_after_time_utc_filter": since,
-                "order_column": order.DETECTIONTIMEUTC,
+                "order_column": "DetectionTimeUtc",
             }
         else:
-            window = {"created_after_time_utc_filter": since, "order_column": order.CREATIONTIMEUTC}
+            window = {"created_after_time_utc_filter": since, "order_column": "CreationTimeUtc"}
         items = await fetch_all(
             malware_api.view_suspicious_activity_events, "malware events", order_asc=False, **window
         )
@@ -1589,7 +1506,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         items = await fetch_all_refusable(
             security_api.get_all_approval_events,
             "approval events",
-            state_filter=[models.EApprovalEventState.PENDING],
+            state_filter=["Pending"],
         )
         if items is None:
             refuse_security_events("four-eyes approval requests")
@@ -1617,7 +1534,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             security_api.get_all_software_appliance_events,
             "software appliance events",
             created_after_filter=dt_util.utcnow() - timedelta(hours=APPLIANCE_RECENT_HOURS),
-            order_column=models.ESoftwareApplianceEventsFiltersOrderColumn.CREATIONTIME,
+            order_column="CreationTime",
             order_asc=False,
         )
         if items is None:
@@ -1635,7 +1552,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 security_api.get_all_software_appliance_events,
                 skip=0,
                 limit=1,
-                order_column=models.ESoftwareApplianceEventsFiltersOrderColumn.CREATIONTIME,
+                order_column="CreationTime",
                 order_asc=False,
             )
             page = getattr(result, "data", None)
@@ -1652,11 +1569,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async def fetch_malware_objects() -> dict:
         """The objects currently marked Infected or Suspicious (1.3-rev2)."""
         malware_api = veeam_client.api("malware_detection")
-        severity = models.ESuspiciousActivitySeverity
         items = await fetch_all(
             malware_api.get_malware_detection_objects,
             "malware detection objects",
-            severity_filter=[severity(value) for value in SEVERITIES_OF_CONCERN],
+            severity_filter=list(SEVERITIES_OF_CONCERN),
         )
         return summarize_objects(parse_malware(items, parse_object, "malware detection object"))
 
@@ -1678,7 +1594,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             requested += 1
             try:
                 value = await fetcher()
-            except (VeeamAuthenticationError, VeeamSessionError):
+            except (AuthError, SessionError):
                 raise
             except Exception as err:  # noqa: BLE001 - one endpoint must not sink the rest
                 fetch_ok[key] = False
@@ -1785,13 +1701,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             try:
                 async with asyncio.timeout(UPDATE_TIMEOUT):
                     return await poll()
-            except VeeamSessionError as err:
+            except SessionError as err:
                 # The SDK has already dropped the session, so the retry logs in afresh. A
                 # second rejection in a row is reported as an ordinary failed update.
                 _LOGGER.debug("Session rejected mid-poll (%s); retrying once", err)
                 async with asyncio.timeout(UPDATE_TIMEOUT):
                     return await poll()
-        except VeeamAuthenticationError as err:
+        except AuthError as err:
             # Reaching here means the password login itself was refused: ask for new ones
             raise ConfigEntryAuthFailed(f"Veeam rejected the credentials: {err}") from err
         except UpdateFailed:

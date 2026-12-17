@@ -12,23 +12,20 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
-import httpx2
 import pytest
 
 pytest.importorskip("pytest_homeassistant")
-# veeam-br 0.5.1 (the manifest floor) adds veeam_br.exceptions. Until it is on PyPI, CI may
-# install 0.5.0, which the integration itself does not support; skip rather than error.
-pytest.importorskip("veeam_br.exceptions", reason="needs veeam-br 0.5.1")
 
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState  # noqa: E402
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE  # noqa: E402
 from homeassistant.core import HomeAssistant  # noqa: E402
 from homeassistant.exceptions import HomeAssistantError  # noqa: E402
-from homeassistant.helpers import device_registry as dr, entity_registry as er  # noqa: E402
+from homeassistant.helpers import device_registry as dr  # noqa: E402
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir  # noqa: E402
 from homeassistant.util import dt as dt_util  # noqa: E402
 from pytest_homeassistant.common import MockConfigEntry  # noqa: E402
-from veeam_br.exceptions import VeeamAuthenticationError, VeeamSessionError  # noqa: E402
+from veeam_br import AuthError, SessionError, TransportError  # noqa: E402
 
 from custom_components.veeam_br.api_version import ServerUnreachableError  # noqa: E402
 from custom_components.veeam_br.const import DOMAIN  # noqa: E402
@@ -191,15 +188,15 @@ class FakeApi:
 
 
 class FakeClient:
-    """Stands in for veeam_br.client.VeeamClient."""
+    """Stands in for custom_components.veeam_br.sdk.SdkClient."""
 
     server: FakeServer
     instances: list[FakeClient] = []
 
-    def __init__(self, host, username, password, api_version, verify_ssl=True, timeout=30.0):
-        self.host = host
+    def __init__(self, *, base_url, username, password, api_version, verify_tls, timeout):
+        self.host = base_url
         self.api_version = api_version
-        self.verify_ssl = verify_ssl
+        self.verify_ssl = verify_tls
         self.timeout = timeout
         self.closed = False
         FakeClient.instances.append(self)
@@ -214,8 +211,7 @@ class FakeClient:
     def api(self, namespace: str) -> FakeApi:
         return FakeApi(self.server, namespace)
 
-    async def call(self, fn, *args, **kwargs):
-        kwargs.pop("x_api_version", None)
+    async def call(self, fn, **kwargs):
         return await fn(**kwargs)
 
 
@@ -225,7 +221,7 @@ def server():
     fake = FakeServer()
     FakeClient.server = fake
     FakeClient.instances = []
-    with patch("custom_components.veeam_br.VeeamClient", FakeClient):
+    with patch("custom_components.veeam_br.SdkClient", FakeClient):
         yield fake
 
 
@@ -233,7 +229,7 @@ def make_entry(**data) -> MockConfigEntry:
     return MockConfigEntry(
         domain=DOMAIN,
         title=f"Veeam B&R ({HOST})",
-        unique_id=f"{HOST}:{data.get("port", 443)}",
+        unique_id=f"{HOST}:{data.get('port', 443)}",
         data={
             "host": HOST,
             "port": 443,
@@ -301,19 +297,17 @@ async def test_setup_creates_prefixed_entities(hass: HomeAssistant, server) -> N
     assert "VBR License vbr01" in devices
 
 
-async def test_client_gets_a_timeout_and_a_prepared_ssl_context(
-    hass: HomeAssistant, server
-) -> None:
-    """A hung server must not stall the integration, and no context is built on the loop."""
+async def test_client_gets_a_timeout_and_the_tls_setting(hass: HomeAssistant, server) -> None:
+    """A hung server must not stall the integration; verify_ssl reaches the SDK as a bool."""
     await setup(hass, make_entry())
 
     client = FakeClient.instances[-1]
     assert client.timeout == 30.0
-    assert not isinstance(client.verify_ssl, bool), "expected Home Assistant's SSL context"
+    assert client.verify_ssl is False
 
 
 async def test_refused_login_asks_for_new_credentials(hass: HomeAssistant, server) -> None:
-    server.connect_error = VeeamAuthenticationError("Veeam login failed")
+    server.connect_error = AuthError("Veeam login failed", 401)
     entry = make_entry()
     await setup(hass, entry)
 
@@ -325,7 +319,7 @@ async def test_refused_login_asks_for_new_credentials(hass: HomeAssistant, serve
 
 @pytest.mark.parametrize(
     "failure",
-    [httpx2.ConnectError("All connection attempts failed"), TimeoutError(), OSError("no route")],
+    [TransportError("All connection attempts failed"), TimeoutError(), OSError("no route")],
 )
 async def test_unreachable_server_is_retried(hass: HomeAssistant, server, failure) -> None:
     server.connect_error = failure
@@ -380,7 +374,7 @@ async def test_a_failed_endpoint_keeps_its_entities(hass: HomeAssistant, server)
     registry = er.async_get(hass)
     assert registry.async_get(REPO_ONLINE)
 
-    server.responses[("repositories", "get_all_repositories")] = httpx2.ReadTimeout("")
+    server.responses[("repositories", "get_all_repositories")] = TransportError("timed out")
     await refresh(hass, entry)
 
     assert registry.async_get(REPO_ONLINE), "a failed fetch must not delete entities"
@@ -501,7 +495,7 @@ async def test_a_collection_fits_one_request(hass: HomeAssistant, server) -> Non
 async def test_a_rejected_session_is_retried_once(hass: HomeAssistant, server) -> None:
     entry = make_entry()
     await setup(hass, entry)
-    answers = [VeeamSessionError("undecodable"), paged([job()])]
+    answers = [SessionError("undecodable"), paged([job()])]
 
     def once(kwargs):
         answer = answers.pop(0) if answers else paged([job()])
@@ -517,7 +511,7 @@ async def test_refused_credentials_mid_poll_start_reauth(hass: HomeAssistant, se
     entry = make_entry()
     await setup(hass, entry)
 
-    server.responses[("jobs", "get_all_jobs_states")] = VeeamAuthenticationError("refused")
+    server.responses[("jobs", "get_all_jobs_states")] = AuthError("refused", 401)
     await refresh(hass, entry)
     await hass.async_block_till_done()
 
@@ -529,7 +523,7 @@ async def test_connected_reads_off_when_nothing_answers(hass: HomeAssistant, ser
     entry = make_entry()
     await setup(hass, entry)
 
-    unreachable = httpx2.ConnectError("All connection attempts failed")
+    unreachable = TransportError("All connection attempts failed")
     for key in list(server.responses):
         server.responses[key] = unreachable
     await refresh(hass, entry)
@@ -557,9 +551,9 @@ async def test_a_refused_button_press_raises(hass: HomeAssistant, server) -> Non
 async def test_a_failed_button_press_raises(hass: HomeAssistant, server) -> None:
     entry = make_entry()
     await setup(hass, entry)
-    server.responses[("repositories", "rescan_repositories")] = httpx2.ReadTimeout("")
+    server.responses[("repositories", "rescan_repositories")] = TransportError("timed out")
 
-    with pytest.raises(HomeAssistantError, match="ReadTimeout"):
+    with pytest.raises(HomeAssistantError, match="timed out"):
         await hass.services.async_call("button", "press", {"entity_id": REPO_RESCAN}, blocking=True)
 
 
