@@ -17,5 +17,5 @@
   "requirements": [
     "veeam-br>=1.0.0,<2"
   ],
-  "version": "0.10.0b1"
+  "version": "1.0.0"
 }
