@@ -7,10 +7,10 @@ installed, which this repo's test environment does not have.
 """
 
 import ast
-from datetime import datetime, timezone
 import importlib.util
-from pathlib import Path
 import re
+from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
@@ -35,6 +35,15 @@ def _parse_datetime(value):
         return None
 
 
+def _extra_fields(obj, parsed):
+    """Stand-in for sdk.extra_fields: scalar wire fields not already parsed."""
+    for key, value in (getattr(obj, "additional_properties", None) or {}).items():
+        snake = re.sub(r"(?<!^)(?=[A-Z])", "_", key).lower()
+        if key in parsed or snake in parsed or isinstance(value, (dict, list)):
+            continue
+        yield key, value
+
+
 @pytest.fixture(name="helpers", scope="module")
 def helpers_fixture():
     """Execute just the HA cluster helpers from __init__.py."""
@@ -55,6 +64,7 @@ def helpers_fixture():
         "dt_util": type("dt_util", (), {"parse_datetime": staticmethod(_parse_datetime)}),
         "timezone": timezone,
         "humanize": display.humanize,
+        "extra_fields": _extra_fields,
     }
     exec(compile(ast.Module(body=wanted, type_ignores=[]), str(INIT_PATH), "exec"), namespace)
     return namespace
@@ -255,10 +265,10 @@ def test_cluster_fetch_is_version_guarded():
     content = INIT_PATH.read_text(encoding="utf-8")
     const = (INIT_PATH.parent / "const.py").read_text(encoding="utf-8")
 
-    assert 'FEATURE_HA_CLUSTER = "api.high_availability_ha_cluster"' in const
-    assert (
-        "check_api_feature_availability(api_version, FEATURE_HA_CLUSTER)" in content
-    ), "HA cluster support should be probed through the shared feature check"
+    assert 'FEATURE_HA_CLUSTER = "get_high_availability_cluster"' in const
+    assert "check_api_feature_availability(api_version, FEATURE_HA_CLUSTER)" in content, (
+        "HA cluster support should be probed through the shared feature check"
+    )
 
     poll = content[content.index("async def poll()") :]
     call = poll.index('run("ha_cluster", fetch_ha_cluster')
@@ -278,9 +288,9 @@ def test_unclustered_server_is_not_an_error():
     marker = "No HA cluster on this server"
     assert marker in content
     line_start = content.rindex("_LOGGER.", 0, content.index(marker))
-    assert content[line_start:].startswith(
-        "_LOGGER.debug"
-    ), "an unclustered server should be a debug message, not a warning"
+    assert content[line_start:].startswith("_LOGGER.debug"), (
+        "an unclustered server should be a debug message, not a warning"
+    )
 
     # An auth or server error arrives as the same Error model and must not be buried: it
     # fails the endpoint, which is reported as a warning when it starts failing
@@ -297,23 +307,23 @@ def test_failover_button_is_disabled_by_default():
     switchover = content.index("class VeeamHAClusterSwitchoverButton")
     failover_block = content[failover:]
 
-    assert (
-        "_attr_entity_registry_enabled_default = False" in failover_block
-    ), "the failover button should ship disabled"
+    assert "_attr_entity_registry_enabled_default = False" in failover_block, (
+        "the failover button should ship disabled"
+    )
 
     switchover_block = content[switchover:failover]
-    assert (
-        "_attr_entity_registry_enabled_default" not in switchover_block
-    ), "switchover is the planned operation and should be enabled"
+    assert "_attr_entity_registry_enabled_default" not in switchover_block, (
+        "switchover is the planned operation and should be enabled"
+    )
 
 
 def test_switchover_keeps_the_lag_check():
     """Promoting a badly lagging secondary should stay the server's call to refuse."""
     content = BUTTON_PATH.read_text(encoding="utf-8")
 
-    assert (
-        "HighAvailabilitySwitchoverSpec(ignore_lag=False)" in content
-    ), "switchover should not ask the server to ignore replication lag"
+    assert "spec(ignore_lag=False)" in content, (
+        "switchover should not ask the server to ignore replication lag"
+    )
 
 
 def test_cluster_buttons_unavailable_during_failover():

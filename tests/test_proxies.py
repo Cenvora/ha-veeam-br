@@ -48,7 +48,6 @@ def test_proxies_are_fetched_from_the_states_endpoint():
     source = INIT_PATH.read_text(encoding="utf-8")
 
     assert "get_all_proxies_states" in source
-    assert 'f"{package}.api.proxies.{proxies_endpoint}"' in source, "should be pre-imported"
 
 
 def test_proxy_endpoint_falls_back_when_states_is_missing():
@@ -60,22 +59,19 @@ def test_proxy_endpoint_falls_back_when_states_is_missing():
     source = INIT_PATH.read_text(encoding="utf-8")
 
     const = (COMPONENT / "const.py").read_text(encoding="utf-8")
-    assert 'FEATURE_PROXY_STATES = "api.proxies.get_all_proxies_states"' in const
+    assert 'FEATURE_PROXY_STATES = "get_all_proxies_states"' in const
     assert "check_api_feature_availability(api_version, FEATURE_PROXY_STATES)" in source
     assert '"get_all_proxies_states" if proxy_states_supported else "get_all_proxies"' in source
     assert "getattr(proxies_api, proxies_endpoint)" in source
 
 
-@pytest.mark.parametrize(
-    "package,expected",
-    [("veeam_br.v1_2_rev1", False), ("veeam_br.v1_3_rev0", True)],
-)
-def test_states_endpoint_presence_matches_what_the_fallback_assumes(package, expected):
+@pytest.mark.parametrize("version,expected", [("1.2-rev1", False), ("1.3-rev0", True)])
+def test_states_endpoint_presence_matches_what_the_fallback_assumes(version, expected):
     """The fallback is only correct if 1.2-rev1 really lacks the endpoint and 1.3 has it."""
-    pytest.importorskip(package, reason="veeam-br not installed")
+    pytest.importorskip("veeam_br", reason="veeam-br not installed")
+    from custom_components.veeam_br.sdk import operation_available
 
-    found = importlib.util.find_spec(f"{package}.api.proxies.get_all_proxies_states")
-    assert (found is not None) is expected
+    assert operation_available(version, "get_all_proxies_states") is expected
 
 
 def test_proxy_state_flags_are_read_as_booleans_or_unknown():
@@ -145,8 +141,8 @@ def test_entities_are_gated_on_the_endpoint_existing():
     assert "check_api_feature_availability(api_version, FEATURE_WAN_ACCELERATORS)" in sensor_source
 
     const = (COMPONENT / "const.py").read_text(encoding="utf-8")
-    assert 'FEATURE_PROXY_ENABLE = "api.proxies.enable_proxy"' in const
-    assert 'FEATURE_WAN_ACCELERATORS = "api.wan_accelerators"' in const
+    assert 'FEATURE_PROXY_ENABLE = "enable_proxy"' in const
+    assert 'FEATURE_WAN_ACCELERATORS = "get_all_wan_accelerators"' in const
 
 
 def test_proxy_enabled_is_reported_the_healthy_way_round():

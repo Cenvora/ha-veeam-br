@@ -15,7 +15,7 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/Cenvora/ha-veeam-br/issues",
   "requirements": [
-    "veeam-br>=0.7.0,<1.0.0"
+    "veeam-br>=1.0.0a1,<2"
   ],
-  "version": "0.9.1"
+  "version": "0.10.0b1"
 }

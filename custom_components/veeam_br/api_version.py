@@ -67,20 +67,21 @@ async def async_resolve_api_version(hass: HomeAssistant, data: dict[str, Any]) -
 
     base_url = f"https://{data[CONF_HOST]}:{data[CONF_PORT]}"
     verify_ssl = data.get(CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL)
-    # Home Assistant's shared client: its SSL context is already built, where a fresh
-    # httpx client would load the CA bundle on the event loop
+    # Only for the reachability check below. Home Assistant's shared client: its SSL context
+    # is already built, where a fresh httpx client would load the CA bundle on the event loop
     client = get_async_client(hass, verify_ssl=verify_ssl)
 
     try:
         detected = await detect_api_version(
             base_url,
-            verify_ssl=verify_ssl,
-            versions=list(API_VERSIONS),
-            # HA types its client as httpx; at runtime that name is httpx2
-            client=client,
+            verify_tls=bool(verify_ssl),
+            timeout=REACHABILITY_TIMEOUT,
         )
     except Exception as err:  # noqa: BLE001 - treated like "nothing detected"
         _LOGGER.debug("API version detection failed: %s", err)
+        detected = None
+    if detected is not None and detected not in API_VERSIONS:
+        _LOGGER.debug("Detected API version %s is not one veeam-br ships", detected)
         detected = None
 
     if detected is None:

@@ -98,12 +98,12 @@ def test_config_flow_has_reauth():
         content = f.read()
 
     # Check that reauth methods exist
-    assert (
-        "async def async_step_reauth" in content
-    ), "Config flow should have async_step_reauth method"
-    assert (
-        "async def async_step_reauth_confirm" in content
-    ), "Config flow should have async_step_reauth_confirm method"
+    assert "async def async_step_reauth" in content, (
+        "Config flow should have async_step_reauth method"
+    )
+    assert "async def async_step_reauth_confirm" in content, (
+        "Config flow should have async_step_reauth_confirm method"
+    )
 
 
 def test_runtime_data_usage():
@@ -148,9 +148,9 @@ def test_diagnostics_support():
     with open(diagnostics_path) as f:
         diagnostics_content = f.read()
 
-    assert (
-        "async def async_get_config_entry_diagnostics" in diagnostics_content
-    ), "diagnostics module should have async_get_config_entry_diagnostics function"
+    assert "async def async_get_config_entry_diagnostics" in diagnostics_content, (
+        "diagnostics module should have async_get_config_entry_diagnostics function"
+    )
 
 
 def test_action_exceptions():
@@ -177,9 +177,9 @@ def test_action_exceptions():
     # Each outer exception handler should have a raise statement
     for exc_block in outer_exceptions:
         if "_LOGGER.error" in exc_block:
-            assert (
-                "raise" in exc_block
-            ), f"Exception handlers should re-raise exceptions for Silver tier compliance"
+            assert "raise" in exc_block, (
+                "Exception handlers should re-raise exceptions for Silver tier compliance"
+            )
 
 
 def test_reconfigure_flow():
@@ -194,9 +194,9 @@ def test_reconfigure_flow():
         content = f.read()
 
     # Check that reconfigure method exists
-    assert (
-        "async def async_step_reconfigure" in content
-    ), "Config flow should have async_step_reconfigure method for Gold tier"
+    assert "async def async_step_reconfigure" in content, (
+        "Config flow should have async_step_reconfigure method for Gold tier"
+    )
 
     # Check strings.json has reconfigure step
     strings_path = Path(__file__).parent.parent / "custom_components" / "veeam_br" / "strings.json"
@@ -210,18 +210,18 @@ def test_reconfigure_flow():
 
     # Check that abort messages exist for reconfigure and reauth
     assert "abort" in strings["config"], "strings.json should have abort section"
-    assert (
-        "reconfigure_successful" in strings["config"]["abort"]
-    ), "strings.json should have reconfigure_successful abort message"
-    assert (
-        "reauth_successful" in strings["config"]["abort"]
-    ), "strings.json should have reauth_successful abort message"
-    assert (
-        "cannot_connect" in strings["config"]["abort"]
-    ), "strings.json should have cannot_connect abort message"
-    assert (
-        "invalid_auth" in strings["config"]["abort"]
-    ), "strings.json should have invalid_auth abort message"
+    assert "reconfigure_successful" in strings["config"]["abort"], (
+        "strings.json should have reconfigure_successful abort message"
+    )
+    assert "reauth_successful" in strings["config"]["abort"], (
+        "strings.json should have reauth_successful abort message"
+    )
+    assert "cannot_connect" in strings["config"]["abort"], (
+        "strings.json should have cannot_connect abort message"
+    )
+    assert "invalid_auth" in strings["config"]["abort"], (
+        "strings.json should have invalid_auth abort message"
+    )
     assert "unknown" in strings["config"]["abort"], "strings.json should have unknown abort message"
 
 
@@ -278,9 +278,9 @@ def test_async_dependency():
 
     # Verify async usage
     assert "await veeam_client.connect()" in init_content, "Should use async connect"
-    assert (
-        "await veeam_client.call(" in init_content
-    ), "Should use async call method (veeam-br is async)"
+    assert "await veeam_client.call(" in init_content, (
+        "Should use async call method (veeam-br is async)"
+    )
 
 
 def test_stale_entity_cleanup_uses_registry_scan():
@@ -311,8 +311,8 @@ def test_validate_input_reraises_permission_error():
     If PermissionError is swallowed into ConnectionError, auth failures are incorrectly
     reported as "Failed to connect" instead of "Invalid authentication credentials".
     """
-    from pathlib import Path
     import re
+    from pathlib import Path
 
     config_flow_path = (
         Path(__file__).parent.parent / "custom_components" / "veeam_br" / "config_flow.py"
@@ -323,9 +323,9 @@ def test_validate_input_reraises_permission_error():
 
     # The validate_input function must re-raise PermissionError before the generic
     # Exception handler, so that callers can distinguish auth vs connection errors.
-    assert (
-        "except PermissionError:" in content
-    ), "validate_input should catch PermissionError separately"
+    assert "except PermissionError:" in content, (
+        "validate_input should catch PermissionError separately"
+    )
     # PermissionError handler must contain a bare 'raise' before the generic except Exception
     assert re.search(
         r"except\s+PermissionError\s*:.*?raise.*?except\s+Exception", content, re.DOTALL
@@ -338,8 +338,8 @@ def test_user_step_preserves_input_on_error():
     When connection validation fails, the form should pre-fill host, port, and username
     so the user does not have to retype everything.  The password must never be preserved.
     """
-    from pathlib import Path
     import re
+    from pathlib import Path
 
     config_flow_path = (
         Path(__file__).parent.parent / "custom_components" / "veeam_br" / "config_flow.py"
@@ -349,15 +349,15 @@ def test_user_step_preserves_input_on_error():
         content = f.read()
 
     # Verify that host, port and username are populated from user_input when present
-    assert (
-        "host_default" in content
-    ), "async_step_user should compute host_default from user_input to preserve the field"
-    assert (
-        "username_default" in content
-    ), "async_step_user should compute username_default from user_input to preserve the field"
-    assert (
-        "port_default" in content
-    ), "async_step_user should compute port_default from user_input to preserve the field"
+    assert "host_default" in content, (
+        "async_step_user should compute host_default from user_input to preserve the field"
+    )
+    assert "username_default" in content, (
+        "async_step_user should compute username_default from user_input to preserve the field"
+    )
+    assert "port_default" in content, (
+        "async_step_user should compute port_default from user_input to preserve the field"
+    )
 
     # Password must NOT be preserved (security requirement).
     # Find the async_step_user function body up to the next top-level definition.
@@ -369,9 +369,9 @@ def test_user_step_preserves_input_on_error():
     assert user_step_match, "async_step_user should be present"
     user_step_body = user_step_match.group(0)
 
-    assert (
-        "password_default" not in user_step_body
-    ), "async_step_user must NOT define a password_default; password should never be pre-filled"
+    assert "password_default" not in user_step_body, (
+        "async_step_user must NOT define a password_default; password should never be pre-filled"
+    )
 
 
 def test_hlr_immutability_logic():
@@ -511,65 +511,6 @@ def test_api_v1_2_rev1_sobr_extent_status():
     )
 
 
-def test_null_value_patch_is_applied_before_any_request():
-    """Test that the null-tolerance patch is applied during setup (issues #82, #83).
-
-    VBR sends nulls where the schema promises values, which makes the generated models
-    reject the whole response. The patch must land before the first API call, or the first
-    refresh still loses the data. (The patch itself is tested in test_sdk_patches.py.)
-    """
-    from pathlib import Path
-
-    init_path = Path(__file__).parent.parent / "custom_components" / "veeam_br" / "__init__.py"
-    content = init_path.read_text(encoding="utf-8")
-
-    assert "from .sdk_patches import" in content
-
-    prepare = content[content.index("def _prepare_sdk") :]
-    prepare = prepare[: prepare.index("\nasync def ")]
-    assert "patch_null_values_in_models(" in prepare
-
-    # Patching imports modules, which blocks: it runs in an executor, before connecting
-    setup = content[content.index("async def async_setup_entry") :]
-    executor = setup.index("async_add_executor_job(_prepare_sdk")
-    connect = setup.index("await veeam_client.connect()")
-    assert executor < connect
-
-
-def test_config_flow_does_not_import_on_the_event_loop():
-    """Test that the config flow pre-imports the SDK off the loop (issue #82).
-
-    VeeamClient.connect() resolves the versioned SDK with importlib at call time, which
-    Home Assistant reports as a blocking call when awaited directly from the flow.
-    """
-    from pathlib import Path
-
-    config_flow_path = (
-        Path(__file__).parent.parent / "custom_components" / "veeam_br" / "config_flow.py"
-    )
-
-    with open(config_flow_path) as f:
-        content = f.read()
-
-    assert (
-        "async_add_executor_job(_load_veeam_br" in content
-    ), "veeam_br should be imported in an executor, not on the event loop"
-
-    # Everything connect() imports dynamically must be pre-imported there
-    loader = content[
-        content.index("def _load_veeam_br") : content.index("async def validate_input")
-    ]
-    for module in ("client", "api.login.create_token", "models.token_login_spec"):
-        assert module in loader, f"_load_veeam_br should pre-import {module}"
-
-    # The plain import must not sit in the coroutine any more
-    validate = content[content.index("async def validate_input") :]
-    validate = validate[: validate.index("\nclass ")]
-    assert (
-        "from veeam_br.client import VeeamClient" not in validate
-    ), "importing veeam_br inside validate_input puts a blocking import on the loop"
-
-
 def test_devices_are_distinguishable_across_servers():
     """Test that device names identify their server (issue #82).
 
@@ -610,17 +551,16 @@ def test_api_1_3_rev3_supported():
     """Test that API version 1.3-rev3 (Veeam B&R 13.2) is supported and is the default."""
     const = _load_const()
 
-    assert const.API_VERSIONS["1.3-rev2"] == "v1_3_rev2"
-    assert const.API_VERSIONS["1.3-rev3"] == "v1_3_rev3"
+    assert "1.3-rev2" in const.API_VERSIONS
+    assert "1.3-rev3" in const.API_VERSIONS
     assert const.DEFAULT_API_VERSION == "1.3-rev3", "Default API version should be the newest"
-    assert const.DEFAULT_API_MODULE == "v1_3_rev3"
 
 
 def test_manifest_requires_a_recent_enough_veeam_br():
     """Test that the manifest's veeam-br floor covers what the integration relies on."""
     import json
-    from pathlib import Path
     import re
+    from pathlib import Path
 
     manifest_path = (
         Path(__file__).parent.parent / "custom_components" / "veeam_br" / "manifest.json"
@@ -670,18 +610,15 @@ def test_api_versions_come_from_the_sdk():
     const_path = Path(__file__).parent.parent / "custom_components" / "veeam_br" / "const.py"
     content = const_path.read_text(encoding="utf-8")
 
-    assert "from veeam_br.versions import VERSION_TO_PACKAGE" in content
+    assert "from veeam_br import KNOWN_VERSIONS" in content
     assert "FALLBACK_API_VERSIONS" not in content
     assert "os.listdir" not in content
 
 
 def test_api_versions_cover_library():
-    """Every version the installed veeam-br ships is offered, with the right package."""
-    from veeam_br.versions import VERSION_TO_PACKAGE
+    """Every version the installed veeam-br speaks is offered, oldest first."""
+    from veeam_br import KNOWN_VERSIONS
 
     const = _load_const()
 
-    library_versions = {
-        version: package.rsplit(".", 1)[-1] for version, package in VERSION_TO_PACKAGE.items()
-    }
-    assert const.API_VERSIONS == library_versions
+    assert list(const.API_VERSIONS) == list(KNOWN_VERSIONS)

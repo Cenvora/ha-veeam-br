@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
 import logging
 from uuid import UUID
 
@@ -13,7 +12,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 
 from .button import _rejection
-from .const import API_VERSIONS, DOMAIN, FEATURE_MANAGE_MOVE_COPY, check_api_feature_availability
+from .const import DOMAIN, FEATURE_MANAGE_MOVE_COPY, check_api_feature_availability
 from .display import describe_error
 from .move_copy import (
     ACTIONS,
@@ -22,6 +21,7 @@ from .move_copy import (
     ATTR_SESSION_ID,
     SERVICE_MANAGE_MOVE_COPY,
 )
+from .sdk import spec
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -69,11 +69,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
             ) from err
 
         action = call.data[ATTR_ACTION]
-        # Already imported during setup, so this is a lookup rather than a disk read
-        models = importlib.import_module(f"veeam_br.{API_VERSIONS[api_version]}.models")
-        body = models.ManageMoveCopySessionSpec(
-            action=models.EMoveCopySessionAction(ACTIONS[action])
-        )
+        body = spec(action=ACTIONS[action])
         veeam_client = entry.runtime_data["veeam_client"]
         what = action.replace("_", " ")
         target = f"move/copy session {session_id}"

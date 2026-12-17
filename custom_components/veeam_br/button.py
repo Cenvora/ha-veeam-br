@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
 import logging
 from typing import Any
 
@@ -15,17 +14,12 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import (
-    API_VERSIONS,
-    DEFAULT_API_MODULE,
     DOMAIN,
     FEATURE_HA_CLUSTER,
-    FEATURE_HA_FAILOVER,
-    FEATURE_HA_SWITCHOVER,
     FEATURE_JOB_RETRY,
     FEATURE_JOB_START,
     FEATURE_JOB_STOP,
     FEATURE_JOBS,
-    FEATURE_PROXY_DISABLE,
     FEATURE_PROXY_ENABLE,
     FEATURE_REPOSITORY_RESCAN,
     FEATURE_SECURITY_ANALYZER_START,
@@ -45,61 +39,13 @@ from .entity import (
     sobr_device_info,
 )
 from .pruning import forget_missing, reported_extent_ids, reported_ids
+from .sdk import spec
 from .security_analyzer import is_running
 
 _LOGGER = logging.getLogger(__name__)
 
 # Limit parallel updates to avoid overwhelming the Veeam API
 PARALLEL_UPDATES = 1
-
-# Operation modules each button calls, with the feature that gates it. veeam-br imports them
-# on first use, which would block the event loop, so they are imported up front in an
-# executor — every one a button can call, or its first press trips the blocking-call check.
-BUTTON_ENDPOINTS = (
-    ("jobs.start_job", FEATURE_JOBS),
-    ("jobs.stop_job", FEATURE_JOBS),
-    ("jobs.retry_job", FEATURE_JOBS),
-    ("jobs.enable_job", FEATURE_JOBS),
-    ("jobs.disable_job", FEATURE_JOBS),
-    ("repositories.rescan_repositories", FEATURE_REPOSITORY_RESCAN),
-    ("repositories.enable_scale_out_extent_sealed_mode", FEATURE_SOBR_EXTENT_MODES),
-    ("repositories.disable_scale_out_extent_sealed_mode", FEATURE_SOBR_EXTENT_MODES),
-    ("repositories.enable_scale_out_extent_maintenance_mode", FEATURE_SOBR_EXTENT_MODES),
-    ("repositories.disable_scale_out_extent_maintenance_mode", FEATURE_SOBR_EXTENT_MODES),
-    ("proxies.enable_proxy", FEATURE_PROXY_ENABLE),
-    ("proxies.disable_proxy", FEATURE_PROXY_DISABLE),
-    ("high_availability_ha_cluster.switchover_high_availability_cluster", FEATURE_HA_SWITCHOVER),
-    ("high_availability_ha_cluster.failover_high_availability_cluster", FEATURE_HA_FAILOVER),
-)
-
-# Request bodies the buttons build, imported alongside
-BUTTON_SPECS = (
-    FEATURE_JOB_START,
-    FEATURE_JOB_STOP,
-    FEATURE_JOB_RETRY,
-    FEATURE_REPOSITORY_RESCAN,
-    FEATURE_SOBR_EXTENT_MODES,
-    "models.high_availability_switchover_spec",
-)
-
-
-def _pre_import(api_version: str, api_module: str) -> None:
-    """Import every operation and spec a button can use. Blocking: run in an executor."""
-    for endpoint, feature in BUTTON_ENDPOINTS:
-        if not check_api_feature_availability(api_version, feature):
-            continue
-        try:
-            importlib.import_module(f"veeam_br.{api_module}.api.{endpoint}")
-        except ImportError as err:
-            _LOGGER.debug("Could not pre-import %s: %s", endpoint, err)
-
-    for spec in BUTTON_SPECS:
-        if not check_api_feature_availability(api_version, spec):
-            continue
-        try:
-            importlib.import_module(f"veeam_br.{api_module}.{spec}")
-        except ImportError as err:
-            _LOGGER.debug("Could not pre-import %s: %s", spec, err)
 
 
 def _rejection(result: Any) -> str | None:
@@ -128,10 +74,6 @@ async def async_setup_entry(
     """Set up Veeam Backup & Replication buttons."""
     coordinator = entry.runtime_data["coordinator"]
     veeam_client = entry.runtime_data["veeam_client"]
-
-    api_version = configured_api_version(entry)
-    api_module = API_VERSIONS.get(api_version, DEFAULT_API_MODULE)
-    await hass.async_add_executor_job(_pre_import, api_version, api_module)
 
     added_repository_ids: set[str] = set()
     added_sobr_extent_ids: set[tuple[str, str]] = set()  # (sobr_id, extent_id) tuples
@@ -313,26 +255,13 @@ class VeeamButtonBase(VeeamEntity, ButtonEntity):
         self._config_entry = config_entry
         self._veeam_client = veeam_client
 
-    def _api_module(self) -> str:
-        """Resolve the SDK package for the configured API version."""
-        return API_VERSIONS.get(configured_api_version(self._config_entry), DEFAULT_API_MODULE)
-
     def _spec_class(self, module_name: str, class_name: str, action: str, target: str):
-        """A request-body model, already imported during setup."""
-        try:
-            module = importlib.import_module(f"veeam_br.{self._api_module()}.models.{module_name}")
-            return getattr(module, class_name)
-        except (ImportError, AttributeError) as err:
-            _LOGGER.error("Cannot %s %s: %s is unavailable (%s)", action, target, class_name, err)
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="action_failed",
-                translation_placeholders={
-                    "action": action,
-                    "target": target,
-                    "error": f"{class_name} is not available in this API version",
-                },
-            ) from err
+        """A request-body builder: snake_case fields in, a camelCase JSON object out.
+
+        The arguments name the 0.x model and are kept for the call sites' readability; 1.x
+        validates bodies on the server, so any version can build any body.
+        """
+        return spec
 
     async def _async_run(
         self, namespace: str, operation: str, action: str, target: str, **kwargs: Any
@@ -696,18 +625,7 @@ class VeeamHAClusterSwitchoverButton(VeeamHAClusterButtonBase):
         # The spec is optional; sending it explicitly keeps the lag check in force, so a
         # switchover with a badly lagging secondary is refused by the server instead of
         # silently promoting a stale node.
-        kwargs: dict[str, Any] = {}
-        try:
-            models_module = importlib.import_module(
-                f"veeam_br.{self._api_module()}.models.high_availability_switchover_spec"
-            )
-            kwargs["body"] = models_module.HighAvailabilitySwitchoverSpec(ignore_lag=False)
-        except (ImportError, AttributeError) as err:
-            _LOGGER.debug(
-                "HighAvailabilitySwitchoverSpec unavailable (%s); "
-                "requesting switchover without a body",
-                err,
-            )
+        kwargs: dict[str, Any] = {"body": spec(ignore_lag=False)}
 
         await self._async_run(
             "high_availability_ha_cluster",

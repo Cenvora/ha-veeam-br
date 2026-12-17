@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-import importlib
 import logging
-import sys
 from typing import Any
 
 import probatio
@@ -20,8 +18,6 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import AbortFlow
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import selector
-from homeassistant.helpers.httpx_client import get_async_client
-from homeassistant.util.ssl import get_default_context, get_default_no_verify_context
 
 from .api_version import async_resolve_api_version
 from .const import (
@@ -30,14 +26,13 @@ from .const import (
     CONF_API_VERSION,
     CONF_VERIFY_SSL,
     CONNECT_TIMEOUT,
-    DEFAULT_API_MODULE,
     DEFAULT_API_VERSION,
     DEFAULT_PORT,
     DEFAULT_VERIFY_SSL,
     DOMAIN,
     REQUEST_TIMEOUT,
 )
-from .sdk_patches import patch_models as patch_null_values_in_models
+from .sdk import SdkClient
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -85,9 +80,7 @@ async def async_find_working_port(
     """
     try:
         # Guarded with the probe itself: this runs inside validate_input's failure handler,
-        # so an ImportError escaping here would replace the real connection error with
-        # "unknown". The manifest floors veeam-br, but a hand-installed older copy should
-        # degrade to the generic error, not a misleading one.
+        # so anything escaping here would replace the real connection error with "unknown"
         from veeam_br.discovery import DEFAULT_PORTS, detect_rest_api
 
         others = [port for port in DEFAULT_PORTS if port != configured_port]
@@ -98,46 +91,14 @@ async def async_find_working_port(
         endpoint = await detect_rest_api(
             data[CONF_HOST],
             ports=others,
-            versions=list(API_VERSIONS),
-            verify_ssl=verify_ssl,
-            # Home Assistant's shared client: a new one would build an SSL context, and
-            # load the CA bundle, on the event loop. Typed as httpx; at runtime it is httpx2.
-            client=get_async_client(hass, verify_ssl=verify_ssl),
+            verify_tls=bool(verify_ssl),
+            timeout=REQUEST_TIMEOUT,
         )
     except Exception as err:  # noqa: BLE001 - a failed probe just means no advice to give
         _LOGGER.debug("Port probe failed: %s", err)
         return None
 
     return endpoint.port if endpoint else None
-
-
-def _load_veeam_br(api_version: str):
-    """Import veeam_br and everything connect() imports dynamically, then patch models.
-
-    VeeamClient.connect() resolves the versioned SDK with importlib at call time. Left to
-    itself that lands on the event loop, which Home Assistant reports as a blocking call,
-    so every module it needs is imported here instead — this runs in an executor. Importing
-    a model imports the whole models package, so patching it costs nothing extra.
-    """
-    from veeam_br.client import VeeamClient
-
-    api_module = API_VERSIONS.get(api_version, DEFAULT_API_MODULE)
-    package = f"veeam_br.{api_module}"
-
-    for module in (
-        f"{package}.client",
-        f"{package}.api.login.create_token",
-        f"{package}.models.token_login_spec",
-        f"{package}.models.e_login_grant_type",
-    ):
-        importlib.import_module(module)
-
-    models_package = f"{package}.models"
-    patch_null_values_in_models(
-        models_package, importlib.import_module(f"{package}.types").UNSET, sys.modules
-    )
-
-    return VeeamClient
 
 
 async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str, Any]:
@@ -147,7 +108,7 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
     written back. Keeping the sentinel means every setup re-resolves it, so a server upgrade or
     a newer veeam-br moves the entry onto the newer revision on its own.
 
-    Raises PermissionError (VeeamAuthenticationError) for refused credentials, WrongPortError
+    Raises PermissionError (veeam_br.AuthError) for refused credentials, WrongPortError
     when another port answers, and ConnectionError for anything else unreachable.
     """
     verify_ssl = data.get(CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL)
@@ -158,19 +119,12 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
             if api_version not in API_VERSIONS:
                 raise ConnectionError(f"API version {api_version} is not supported")
 
-            try:
-                VeeamClient = await hass.async_add_executor_job(_load_veeam_br, api_version)
-            except ImportError as err:
-                _LOGGER.error("Error importing veeam_br: %s", err)
-                raise ConnectionError("Failed to import veeam_br modules") from err
-
-            vc = VeeamClient(
-                host=f"https://{data[CONF_HOST]}:{data[CONF_PORT]}",
+            vc = SdkClient(
+                base_url=f"https://{data[CONF_HOST]}:{data[CONF_PORT]}",
                 username=data[CONF_USERNAME],
                 password=data[CONF_PASSWORD],
                 api_version=api_version,
-                # Ready-made contexts: building one loads the CA bundle on the event loop
-                verify_ssl=get_default_context() if verify_ssl else get_default_no_verify_context(),
+                verify_tls=bool(verify_ssl),
                 timeout=REQUEST_TIMEOUT,
             )
             try:

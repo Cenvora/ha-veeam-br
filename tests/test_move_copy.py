@@ -5,36 +5,35 @@ Runs the integration against the fake server in test_behaviour.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 import logging
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
 
 pytest.importorskip("pytest_homeassistant")
-pytest.importorskip("veeam_br.exceptions", reason="needs veeam-br 0.5.1")
 
+import probatio  # noqa: E402
 from homeassistant.const import STATE_ON, STATE_UNAVAILABLE  # noqa: E402
 from homeassistant.core import HomeAssistant  # noqa: E402
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError  # noqa: E402
 from homeassistant.helpers import entity_registry as er  # noqa: E402
 from pytest_homeassistant.common import async_capture_events  # noqa: E402
-import probatio  # noqa: E402
 
 from custom_components.veeam_br.const import DOMAIN  # noqa: E402
 from custom_components.veeam_br.move_copy import EVENT_MOVE_COPY  # noqa: E402
 
 from .test_behaviour import (  # noqa: E402
     HEALTH_OK,
+    auto_enable_custom_integrations,  # noqa: F401 - the fixture
     error,
     make_entry,
     refresh,
+    server,  # noqa: F401 - the fixture
     setup,
     state,
 )
-from .test_behaviour import auto_enable_custom_integrations  # noqa: F401 - the fixture
-from .test_behaviour import server  # noqa: F401 - the fixture
 
 SESSIONS = ("backups", "get_move_copy_sessions")
 MANAGE = ("backups", "manage_move_copy_session")
@@ -80,7 +79,8 @@ async def manage(hass: HomeAssistant, entry, session_id: str = WAITING, action: 
 
 
 async def test_the_server_reports_sessions_awaiting_action(
-    hass: HomeAssistant, server  # noqa: F811
+    hass: HomeAssistant,
+    server,  # noqa: F811
 ) -> None:
     server.responses[SESSIONS] = [
         session(LATER, hours_ago=1, job_id="unknown-job", type_="PerVmCopyBackup"),
@@ -111,7 +111,8 @@ async def test_nothing_waiting_reads_zero(hass: HomeAssistant, server) -> None: 
 
 
 async def test_a_session_that_starts_waiting_fires_once(
-    hass: HomeAssistant, server  # noqa: F811
+    hass: HomeAssistant,
+    server,  # noqa: F811
 ) -> None:
     fired = async_capture_events(hass, EVENT_MOVE_COPY)
     server.responses[SESSIONS] = [session(WAITING, hours_ago=5)]
@@ -129,7 +130,9 @@ async def test_a_session_that_starts_waiting_fires_once(
 
 
 async def test_an_account_without_the_role_is_not_asked_again(
-    hass: HomeAssistant, server, caplog  # noqa: F811
+    hass: HomeAssistant,
+    server,
+    caplog,  # noqa: F811
 ) -> None:
     server.responses[SESSIONS] = error(403, "Access denied")
     entry = make_entry()
@@ -145,7 +148,8 @@ async def test_an_account_without_the_role_is_not_asked_again(
 
 
 async def test_a_failure_leaves_the_sensor_unavailable(
-    hass: HomeAssistant, server  # noqa: F811
+    hass: HomeAssistant,
+    server,  # noqa: F811
 ) -> None:
     entry = make_entry()
     await setup(hass, entry)
@@ -160,7 +164,9 @@ async def test_a_failure_leaves_the_sensor_unavailable(
 
 @pytest.mark.parametrize("api_version", ["1.2-rev1", "1.3-rev1"])
 async def test_older_revisions_neither_ask_nor_offer(
-    hass: HomeAssistant, server, api_version: str  # noqa: F811
+    hass: HomeAssistant,
+    server,
+    api_version: str,  # noqa: F811
 ) -> None:
     entry = make_entry(api_version=api_version)
     await setup(hass, entry)
@@ -178,7 +184,10 @@ async def test_older_revisions_neither_ask_nor_offer(
     [("retry", "Retry"), ("forget_failed", "ForgetFailed"), ("stop_and_undo", "StopAndUndo")],
 )
 async def test_the_action_settles_a_session(
-    hass: HomeAssistant, server, action: str, expected: str  # noqa: F811
+    hass: HomeAssistant,
+    server,
+    action: str,
+    expected: str,  # noqa: F811
 ) -> None:
     server.responses[SESSIONS] = [session(WAITING)]
     server.responses[MANAGE] = SimpleNamespace(id=LATER, state=SimpleNamespace(value="Starting"))
@@ -191,7 +200,7 @@ async def test_the_action_settles_a_session(
 
     (request,) = calls(server, MANAGE)
     assert request["session_id"] == UUID(WAITING)
-    assert request["body"].action.value == expected
+    assert request["body"]["action"] == expected
     assert response == {"session_id": LATER, "state": "Starting"}
     assert len(calls(server, SESSIONS)) > polls, "refreshed afterwards"
 
@@ -207,7 +216,8 @@ async def test_a_refused_action_raises(hass: HomeAssistant, server) -> None:  # 
 
 
 async def test_bad_input_is_refused_before_asking(
-    hass: HomeAssistant, server  # noqa: F811
+    hass: HomeAssistant,
+    server,  # noqa: F811
 ) -> None:
     entry = make_entry()
     await setup(hass, entry)
