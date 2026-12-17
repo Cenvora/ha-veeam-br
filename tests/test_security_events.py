@@ -338,3 +338,37 @@ async def test_a_windows_server_loses_the_appliance_sensors_of_0_9_0(
 
     assert entity(hass, entry, "sensor", "security_last_appliance_event") is None
     assert entity(hass, entry, "sensor", "security_appliance_events_24h") is None
+
+
+def _get_datetime_value():
+    """The coordinator's nested get_datetime_value helper, lifted out of __init__.py."""
+    import ast
+    from datetime import datetime, timezone
+    from pathlib import Path
+
+    source = (
+        Path(__file__).parent.parent / "custom_components" / "veeam_br" / "__init__.py"
+    ).read_text(encoding="utf-8")
+    node = next(
+        n
+        for n in ast.walk(ast.parse(source))
+        if isinstance(n, ast.FunctionDef) and n.name == "get_datetime_value"
+    )
+    unset = object()
+    namespace = {"datetime": datetime, "timezone": timezone, "UNSET": unset}
+    exec(compile(ast.Module([node], []), "<helper>", "exec"), namespace)
+    return namespace["get_datetime_value"], unset
+
+
+def test_naive_event_times_are_stamped_utc():
+    """Appliance events carry no zone; HA's timestamp sensors refuse naive datetimes."""
+    from datetime import datetime, timedelta, timezone
+
+    get_datetime_value, unset = _get_datetime_value()
+    naive = datetime(2026, 11, 17, 17, 56, 53)
+    assert get_datetime_value(naive) == naive.replace(tzinfo=timezone.utc)
+
+    aware = datetime(2026, 11, 17, 17, 56, 53, tzinfo=timezone(timedelta(hours=-6)))
+    assert get_datetime_value(aware) is aware
+    assert get_datetime_value(None) is None
+    assert get_datetime_value(unset) is None
