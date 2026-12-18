@@ -1,11 +1,13 @@
 """The integration's view of veeam-br 1.x.
 
-veeam-br 1.x answers with plain dicts keyed by the wire's camelCase names and raises on an
-error status. The coordinator and the platforms were written against the 0.x generated
-models: snake_case attributes, an ``UNSET`` sentinel for absent fields, parsed timestamps and
-an Error model returned rather than raised. This module keeps that shape so the rest of the
-integration reads the same, and nothing here imports per-version packages: one SDK serves
-every API revision.
+veeam-br's raw calls (``call_raw``) answer with plain dicts keyed by the wire's camelCase
+names and raise on an error status. They skip the SDK's Pydantic models, which declare only
+each base type's fields, where this adapter reads every subtype field the server sends.
+The coordinator and the platforms were written against the 0.x generated models: snake_case
+attributes, an ``UNSET`` sentinel for absent fields, parsed timestamps and an Error model
+returned rather than raised. This module keeps that shape so the rest of the integration
+reads the same, and nothing here imports per-version packages: one SDK serves every API
+revision.
 """
 
 from __future__ import annotations
@@ -269,14 +271,16 @@ class SdkClient:
         self._client: VeeamClient | None = None
 
     async def connect(self) -> None:
-        self._client = await VeeamClient.connect(
+        client = VeeamClient(
             self._base_url,
             self._username,
             self._password,
             api_version=self.api_version,
-            verify_tls=self._verify_tls,
+            verify_ssl=self._verify_tls,
             timeout=self._timeout,
         )
+        await client.connect()
+        self._client = client
 
     def api(self, namespace: str) -> Any:
         return _Namespace(namespace)
@@ -291,7 +295,7 @@ class SdkClient:
         }
         body = _to_wire(kwargs.get("body"))
         try:
-            result = await self._client.call(operation, params or None, body)
+            result = await self._client.call_raw(operation, params or None, body)
         except ApiError as err:
             return Error(err)
         return wrap(result)
