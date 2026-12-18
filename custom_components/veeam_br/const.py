@@ -2,12 +2,8 @@
 
 from __future__ import annotations
 
-import functools
-import re
-from typing import Any
-
 # Absolute import: const.py loads standalone (the tests do), so it imports nothing relative
-from veeam_br import KNOWN_VERSIONS, _core
+from veeam_br import KNOWN_VERSIONS, supports
 
 DOMAIN = "veeam_br"
 DEFAULT_NAME = "Veeam Backup & Replication"
@@ -227,23 +223,9 @@ def configured_api_version(entry) -> str:
     return DEFAULT_API_VERSION if stored == AUTO_API_VERSION else stored
 
 
-@functools.cache
-def _operations() -> dict[str, dict[str, Any]]:
-    return {op["snake"]: op for op in _core.operations()}
-
-
-def _version_key(version: str) -> tuple[int, ...]:
-    """``1.3-rev2`` -> ``(1, 3, 2)``."""
-    return tuple(int(part) for part in re.findall(r"\d+", version))
-
-
-@functools.cache
 def operation_available(api_version: str, operation: str) -> bool:
-    """Whether ``operation`` (snake_case) exists in ``api_version``."""
-    op = _operations().get(operation)
-    if op is None:
-        return False
-    key = _version_key(api_version)
-    since = _version_key(op["since"]) if op.get("since") else ()
-    until = _version_key(op["until"]) if op.get("until") else None
-    return since <= key and (until is None or key <= until)
+    """Whether ``operation`` (snake_case) exists in ``api_version``; the SDK's Rust core decides.
+
+    A server newer than every version this SDK knows keeps what the newest one had.
+    """
+    return supports(api_version, operation)
