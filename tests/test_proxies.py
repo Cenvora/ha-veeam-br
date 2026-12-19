@@ -101,7 +101,7 @@ def test_proxy_failures_do_not_take_down_the_refresh():
     """
     source = INIT_PATH.read_text(encoding="utf-8")
 
-    assert 'await run("proxies", fetch_proxies, [])' in source
+    assert 'run("proxies", fetch_proxies, [])' in source
     block = source[source.index("async def fetch_proxies") :]
     block = block[: block.index("async def fetch_wan_accelerators")]
     assert "Failed to parse proxy" in block, "one bad proxy should not cost the others"

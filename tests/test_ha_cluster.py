@@ -271,9 +271,9 @@ def test_cluster_fetch_is_version_guarded():
     )
 
     poll = content[content.index("async def poll()") :]
-    call = poll.index('run("ha_cluster", fetch_ha_cluster')
-    guard = poll.rindex("if ha_cluster_supported:", 0, call)
-    assert guard < call, "the fetch should sit behind the support flag"
+    assert 'optional(ha_cluster_supported, "ha_cluster", fetch_ha_cluster)' in poll, (
+        "the fetch should sit behind the support flag"
+    )
 
 
 def test_unclustered_server_is_not_an_error():

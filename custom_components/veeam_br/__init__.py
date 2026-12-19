@@ -1617,53 +1617,102 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             fetch_ok[key] = True
             return value
 
-        jobs = await run("jobs", fetch_jobs, [])
-        server_info = await run("server_info", fetch_server_info, None)
-        license_info = await run("license_info", fetch_license_info, None)
-        repositories_result = await run("repositories", fetch_repositories, None)
-        sobrs = await run("sobrs", fetch_sobrs, [])
-        proxies = await run("proxies", fetch_proxies, [])
-        wan_accelerators = await run("wan_accelerators", fetch_wan_accelerators, [])
-        if ha_cluster_supported:
-            ha_cluster = await run("ha_cluster", fetch_ha_cluster, None)
-        else:
-            # Not in this API revision: nothing was asked, so nothing failed
-            ha_cluster, fetch_ok["ha_cluster"] = None, True
+        async def optional(enabled: bool, key: str, fetcher):
+            if not enabled:
+                # Not in this API revision, or refused earlier: nothing was asked, so
+                # nothing failed
+                fetch_ok[key] = True
+                return None
+            return await run(key, fetcher, None)
 
-        # Not in this API revision: nothing was asked, so nothing failed
-        if malware_events_supported:
-            malware_events = await run("malware_events", fetch_malware_events, None)
-        else:
-            malware_events, fetch_ok["malware_events"] = None, True
-        if malware_objects_supported:
-            malware_objects = await run("malware_objects", fetch_malware_objects, None)
-        else:
-            malware_objects, fetch_ok["malware_objects"] = None, True
-        if move_copy_supported and move_copy_permitted:
-            move_copy_sessions = await run(
-                "move_copy_sessions", lambda: fetch_move_copy_sessions(jobs), None
+        async def jobs_then_move_copy():
+            # Move/copy sessions are matched to the jobs just fetched
+            jobs = await run("jobs", fetch_jobs, [])
+            move_copy_sessions = await optional(
+                move_copy_supported and move_copy_permitted,
+                "move_copy_sessions",
+                lambda: fetch_move_copy_sessions(jobs),
             )
-        else:
-            move_copy_sessions, fetch_ok["move_copy_sessions"] = None, True
-        if recovery_appliances_supported:
-            recovery_appliances = await run("recovery_appliances", fetch_recovery_appliances, None)
-        else:
-            recovery_appliances, fetch_ok["recovery_appliances"] = None, True
-        if security_analyzer_supported and security_analyzer_permitted:
-            security_analyzer = await run("security_analyzer", fetch_security_analyzer, None)
-        else:
-            security_analyzer, fetch_ok["security_analyzer"] = None, True
-        if approval_events_supported and security_events_permitted:
-            approval_events = await run("approval_events", fetch_approval_events, None)
-        else:
-            approval_events, fetch_ok["approval_events"] = None, True
-        if appliance_events_supported and security_events_permitted:
+            return jobs, move_copy_sessions
+
+        async def security_events(server_task):
+            # The approval endpoint goes first: a 403 there switches security events off,
+            # and the appliance events then are not asked for at all
+            approval_events = await optional(
+                approval_events_supported and security_events_permitted,
+                "approval_events",
+                fetch_approval_events,
+            )
+            # Appliance events are read differently on a Windows server
+            server_info = await server_task
             on_windows = isinstance(server_info, dict) and server_info.get("platform") == "Windows"
-            appliance_events = await run(
-                "appliance_events", lambda: fetch_appliance_events(on_windows), None
+            appliance_events = await optional(
+                appliance_events_supported and security_events_permitted,
+                "appliance_events",
+                lambda: fetch_appliance_events(on_windows),
             )
-        else:
-            appliance_events, fetch_ok["appliance_events"] = None, True
+            return approval_events, appliance_events
+
+        # The endpoints are independent, so they are asked at once: a poll takes as long as
+        # its slowest chain rather than the sum of every request. The SDK client serialises
+        # token refreshes, so concurrent requests share one login. A TaskGroup cancels the
+        # rest when one raises, which only an authentication or session error does.
+        try:
+            async with asyncio.TaskGroup() as group:
+                jobs_task = group.create_task(jobs_then_move_copy())
+                server_task = group.create_task(run("server_info", fetch_server_info, None))
+                security_events_task = group.create_task(security_events(server_task))
+                license_task = group.create_task(run("license_info", fetch_license_info, None))
+                repositories_task = group.create_task(run("repositories", fetch_repositories, None))
+                sobrs_task = group.create_task(run("sobrs", fetch_sobrs, []))
+                proxies_task = group.create_task(run("proxies", fetch_proxies, []))
+                wan_task = group.create_task(run("wan_accelerators", fetch_wan_accelerators, []))
+                ha_cluster_task = group.create_task(
+                    optional(ha_cluster_supported, "ha_cluster", fetch_ha_cluster)
+                )
+                malware_events_task = group.create_task(
+                    optional(malware_events_supported, "malware_events", fetch_malware_events)
+                )
+                malware_objects_task = group.create_task(
+                    optional(malware_objects_supported, "malware_objects", fetch_malware_objects)
+                )
+                recovery_appliances_task = group.create_task(
+                    optional(
+                        recovery_appliances_supported,
+                        "recovery_appliances",
+                        fetch_recovery_appliances,
+                    )
+                )
+                security_analyzer_task = group.create_task(
+                    optional(
+                        security_analyzer_supported and security_analyzer_permitted,
+                        "security_analyzer",
+                        fetch_security_analyzer,
+                    )
+                )
+        except BaseExceptionGroup as group_error:
+            # Re-raise the error itself so the session retry and the reauthentication logic
+            # in async_update_data see what they expect; an AuthError outranks the rest
+            first = group_error.exceptions[0]
+            for err in group_error.exceptions:
+                if isinstance(err, AuthError):
+                    first = err
+                    break
+            raise first from None
+
+        jobs, move_copy_sessions = jobs_task.result()
+        server_info = server_task.result()
+        approval_events, appliance_events = security_events_task.result()
+        license_info = license_task.result()
+        repositories_result = repositories_task.result()
+        sobrs = sobrs_task.result()
+        proxies = proxies_task.result()
+        wan_accelerators = wan_task.result()
+        ha_cluster = ha_cluster_task.result()
+        malware_events = malware_events_task.result()
+        malware_objects = malware_objects_task.result()
+        recovery_appliances = recovery_appliances_task.result()
+        security_analyzer = security_analyzer_task.result()
 
         if isinstance(repositories_result, tuple):
             repositories, fetch_ok["repository_states"] = repositories_result
