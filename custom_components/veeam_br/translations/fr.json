@@ -10,7 +10,9 @@
           "username": "Nom d'utilisateur",
           "password": "Mot de passe",
           "verify_ssl": "Vérifier le certificat SSL",
-          "api_version": "Version de l'API"
+          "api_version": "Version de l'API",
+          "follow_redirects": "Suivre les redirections",
+          "unlimited_response_size": "Supprimer la limite de taille des réponses"
         },
         "data_description": {
           "host": "Nom d'hôte ou adresse IP du serveur Veeam Backup & Replication",
@@ -18,7 +20,9 @@
           "username": "Nom d'utilisateur avec privilèges administrateur",
           "password": "Mot de passe du compte utilisateur spécifié",
           "verify_ssl": "Activer la vérification du certificat SSL (désactiver uniquement pour les certificats auto-signés)",
-          "api_version": "Version de l'API REST Veeam à utiliser"
+          "api_version": "Version de l'API REST Veeam à utiliser",
+          "follow_redirects": "Autoriser le serveur à rediriger les requêtes (refusé par défaut)",
+          "unlimited_response_size": "Supprimer la limite de 16 Mio par corps de réponse (active par défaut)"
         }
       },
       "reconfigure": {
@@ -29,14 +33,18 @@
           "port": "Port",
           "username": "Nom d'utilisateur",
           "password": "Mot de passe",
-          "verify_ssl": "Vérifier le certificat SSL"
+          "verify_ssl": "Vérifier le certificat SSL",
+          "follow_redirects": "Suivre les redirections",
+          "unlimited_response_size": "Supprimer la limite de taille des réponses"
         },
         "data_description": {
           "host": "Nom d'hôte ou adresse IP du serveur Veeam",
           "port": "Port de l'API REST",
           "username": "Nom d'utilisateur administrateur",
           "password": "Mot de passe utilisateur",
-          "verify_ssl": "Vérifier les certificats SSL"
+          "verify_ssl": "Vérifier les certificats SSL",
+          "follow_redirects": "Autoriser le serveur à rediriger les requêtes (refusé par défaut)",
+          "unlimited_response_size": "Supprimer la limite de 16 Mio par corps de réponse (active par défaut)"
         }
       },
       "reauth_confirm": {
@@ -73,10 +81,14 @@
         "title": "Options Veeam Backup & Replication",
         "description": "Configurez les paramètres de l'intégration Veeam Backup & Replication.",
         "data": {
-          "api_version": "Version de l'API"
+          "api_version": "Version de l'API",
+          "follow_redirects": "Suivre les redirections",
+          "unlimited_response_size": "Supprimer la limite de taille des réponses"
         },
         "data_description": {
-          "api_version": "Sélectionnez la version de l'API REST Veeam pour cette intégration"
+          "api_version": "Sélectionnez la version de l'API REST Veeam pour cette intégration",
+          "follow_redirects": "Autoriser le serveur à rediriger les requêtes (refusé par défaut)",
+          "unlimited_response_size": "Supprimer la limite de 16 Mio par corps de réponse (active par défaut)"
         }
       }
     },

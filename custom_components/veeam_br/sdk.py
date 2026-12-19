@@ -232,6 +232,10 @@ def _to_wire(value: Any) -> Any:
     return value
 
 
+# veeam-br's own per-response cap (its default); 0 lifts it
+MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+
+
 class _Namespace:
     """``client.api("jobs").start_job`` names the operation, as 0.x's modules did."""
 
@@ -261,6 +265,8 @@ class SdkClient:
         api_version: str,
         verify_tls: bool,
         timeout: float,
+        follow_redirects: bool = False,
+        unlimited_response: bool = False,
     ) -> None:
         self._base_url = base_url
         self._username = username
@@ -268,6 +274,8 @@ class SdkClient:
         self.api_version = api_version
         self._verify_tls = verify_tls
         self._timeout = timeout
+        self._follow_redirects = follow_redirects
+        self._unlimited_response = unlimited_response
         self._client: VeeamClient | None = None
 
     async def connect(self) -> None:
@@ -278,6 +286,8 @@ class SdkClient:
             api_version=self.api_version,
             verify_ssl=self._verify_tls,
             timeout=self._timeout,
+            follow_redirects=self._follow_redirects,
+            max_response_bytes=0 if self._unlimited_response else MAX_RESPONSE_BYTES,
         )
         await client.connect()
         self._client = client

@@ -10,7 +10,9 @@
           "username": "Uživatelské jméno",
           "password": "Heslo",
           "verify_ssl": "Ověřit SSL certifikát",
-          "api_version": "Verze API"
+          "api_version": "Verze API",
+          "follow_redirects": "Sledovat přesměrování",
+          "unlimited_response_size": "Zrušit limit velikosti odpovědi"
         },
         "data_description": {
           "host": "Název hostitele nebo IP adresa serveru Veeam Backup & Replication",
@@ -18,7 +20,9 @@
           "username": "Uživatelské jméno s administrátorskými oprávněními",
           "password": "Heslo pro zadaný uživatelský účet",
           "verify_ssl": "Povolit ověření SSL certifikátu (zakázat pouze pro sebepodepsané certifikáty)",
-          "api_version": "Verze REST API Veeam k použití"
+          "api_version": "Verze REST API Veeam k použití",
+          "follow_redirects": "Povolit serveru přesměrovávat požadavky (ve výchozím stavu odmítnuto)",
+          "unlimited_response_size": "Zrušit limit 16 MiB pro každé tělo odpovědi (ve výchozím stavu zapnut)"
         }
       },
       "reconfigure": {
@@ -29,14 +33,18 @@
           "port": "Port",
           "username": "Uživatelské jméno",
           "password": "Heslo",
-          "verify_ssl": "Ověřit SSL certifikát"
+          "verify_ssl": "Ověřit SSL certifikát",
+          "follow_redirects": "Sledovat přesměrování",
+          "unlimited_response_size": "Zrušit limit velikosti odpovědi"
         },
         "data_description": {
           "host": "Název hostitele nebo IP adresa serveru Veeam",
           "port": "Port REST API",
           "username": "Administrátorské uživatelské jméno",
           "password": "Heslo uživatele",
-          "verify_ssl": "Ověřit SSL certifikáty"
+          "verify_ssl": "Ověřit SSL certifikáty",
+          "follow_redirects": "Povolit serveru přesměrovávat požadavky (ve výchozím stavu odmítnuto)",
+          "unlimited_response_size": "Zrušit limit 16 MiB pro každé tělo odpovědi (ve výchozím stavu zapnut)"
         }
       },
       "reauth_confirm": {
@@ -73,10 +81,14 @@
         "title": "Možnosti Veeam Backup & Replication",
         "description": "Nakonfigurujte nastavení integrace Veeam Backup & Replication.",
         "data": {
-          "api_version": "Verze API"
+          "api_version": "Verze API",
+          "follow_redirects": "Sledovat přesměrování",
+          "unlimited_response_size": "Zrušit limit velikosti odpovědi"
         },
         "data_description": {
-          "api_version": "Vyberte verzi REST API Veeam pro tuto integraci"
+          "api_version": "Vyberte verzi REST API Veeam pro tuto integraci",
+          "follow_redirects": "Povolit serveru přesměrovávat požadavky (ve výchozím stavu odmítnuto)",
+          "unlimited_response_size": "Zrušit limit 16 MiB pro každé tělo odpovědi (ve výchozím stavu zapnut)"
         }
       }
     },

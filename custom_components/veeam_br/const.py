@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 # Absolute import: const.py loads standalone (the tests do), so it imports nothing relative
+from collections.abc import Mapping
+from typing import Any
+
 from veeam_br import KNOWN_VERSIONS, supports
 
 DOMAIN = "veeam_br"
@@ -16,6 +19,8 @@ DEVICE_NAME_PREFIX = "VBR"
 # Configuration keys
 CONF_VERIFY_SSL = "verify_ssl"
 CONF_API_VERSION = "api_version"
+CONF_FOLLOW_REDIRECTS = "follow_redirects"
+CONF_UNLIMITED_RESPONSE = "unlimited_response_size"
 
 # Defaults
 # Veeam B&R 13.1 serves the REST API on 443 and no longer needs a dedicated port. 9419
@@ -27,6 +32,10 @@ DEFAULT_PORT = 443
 # Pre-13.1 REST API port, still accepted by 13.1 and deprecated
 LEGACY_PORT = 9419
 DEFAULT_VERIFY_SSL = True
+# veeam-br refuses redirects and caps each response body at 16 MiB. Both guards are on unless
+# the user opts out
+DEFAULT_FOLLOW_REDIRECTS = False
+DEFAULT_UNLIMITED_RESPONSE = False
 
 # Selector sentinel: probe the server for the newest API version it serves (see
 # veeam_br.discovery). It is a user intent rather than a version and is stored on the entry
@@ -229,3 +238,14 @@ def operation_available(api_version: str, operation: str) -> bool:
     A server newer than every version this SDK knows keeps what the newest one had.
     """
     return supports(api_version, operation)
+
+
+def client_guards(
+    data: Mapping[str, Any], options: Mapping[str, Any] | None = None
+) -> dict[str, bool]:
+    """The veeam-br guard opt-outs for SdkClient; options take precedence over data."""
+    merged = {**data, **(options or {})}
+    return {
+        "follow_redirects": bool(merged.get(CONF_FOLLOW_REDIRECTS, DEFAULT_FOLLOW_REDIRECTS)),
+        "unlimited_response": bool(merged.get(CONF_UNLIMITED_RESPONSE, DEFAULT_UNLIMITED_RESPONSE)),
+    }

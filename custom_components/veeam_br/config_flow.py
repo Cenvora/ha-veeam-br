@@ -24,13 +24,18 @@ from .const import (
     API_VERSIONS,
     AUTO_API_VERSION,
     CONF_API_VERSION,
+    CONF_FOLLOW_REDIRECTS,
+    CONF_UNLIMITED_RESPONSE,
     CONF_VERIFY_SSL,
     CONNECT_TIMEOUT,
     DEFAULT_API_VERSION,
+    DEFAULT_FOLLOW_REDIRECTS,
     DEFAULT_PORT,
+    DEFAULT_UNLIMITED_RESPONSE,
     DEFAULT_VERIFY_SSL,
     DOMAIN,
     REQUEST_TIMEOUT,
+    client_guards,
 )
 from .sdk import SdkClient
 
@@ -126,6 +131,7 @@ async def validate_input(hass: HomeAssistant, data: dict[str, Any]) -> dict[str,
                 api_version=api_version,
                 verify_tls=bool(verify_ssl),
                 timeout=REQUEST_TIMEOUT,
+                **client_guards(data),
             )
             try:
                 await vc.connect()
@@ -178,6 +184,7 @@ class VeeamBRConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         wrong_port: int | None = None
         reconf_entry = self._get_reconfigure_entry()
+        guards = client_guards(reconf_entry.data, reconf_entry.options)
 
         if user_input is not None:
             # Merge with existing config data
@@ -188,6 +195,12 @@ class VeeamBRConfigFlow(ConfigFlow, domain=DOMAIN):
                 CONF_USERNAME: user_input[CONF_USERNAME],
                 CONF_PASSWORD: user_input[CONF_PASSWORD],
                 CONF_VERIFY_SSL: user_input.get(CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL),
+                CONF_FOLLOW_REDIRECTS: user_input.get(
+                    CONF_FOLLOW_REDIRECTS, DEFAULT_FOLLOW_REDIRECTS
+                ),
+                CONF_UNLIMITED_RESPONSE: user_input.get(
+                    CONF_UNLIMITED_RESPONSE, DEFAULT_UNLIMITED_RESPONSE
+                ),
             }
 
             # The unique ID follows host and port, so moving an entry to 443 or to a new
@@ -216,6 +229,12 @@ class VeeamBRConfigFlow(ConfigFlow, domain=DOMAIN):
                     reconf_entry,
                     unique_id=new_unique_id,
                     data=data,
+                    # Options win over data, so a stale option would hide what was just chosen
+                    options={
+                        key: value
+                        for key, value in reconf_entry.options.items()
+                        if key not in (CONF_FOLLOW_REDIRECTS, CONF_UNLIMITED_RESPONSE)
+                    },
                     reason="reconfigure_successful",
                 )
 
@@ -236,6 +255,14 @@ class VeeamBRConfigFlow(ConfigFlow, domain=DOMAIN):
                     probatio.Optional(
                         CONF_VERIFY_SSL,
                         default=reconf_entry.data.get(CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL),
+                    ): cv.boolean,
+                    probatio.Optional(
+                        CONF_FOLLOW_REDIRECTS,
+                        default=guards["follow_redirects"],
+                    ): cv.boolean,
+                    probatio.Optional(
+                        CONF_UNLIMITED_RESPONSE,
+                        default=guards["unlimited_response"],
                     ): cv.boolean,
                 }
             ),
@@ -342,6 +369,8 @@ class VeeamBRConfigFlow(ConfigFlow, domain=DOMAIN):
             else DEFAULT_VERIFY_SSL
         )
 
+        guards = client_guards(user_input or {})
+
         data_schema = probatio.Schema(
             {
                 probatio.Required(CONF_HOST, default=host_default): cv.string,
@@ -349,6 +378,12 @@ class VeeamBRConfigFlow(ConfigFlow, domain=DOMAIN):
                 probatio.Required(CONF_USERNAME, default=username_default): cv.string,
                 probatio.Required(CONF_PASSWORD): cv.string,
                 probatio.Optional(CONF_VERIFY_SSL, default=verify_ssl_default): cv.boolean,
+                probatio.Optional(
+                    CONF_FOLLOW_REDIRECTS, default=guards["follow_redirects"]
+                ): cv.boolean,
+                probatio.Optional(
+                    CONF_UNLIMITED_RESPONSE, default=guards["unlimited_response"]
+                ): cv.boolean,
                 probatio.Optional(
                     CONF_API_VERSION, default=api_version_default
                 ): selector.SelectSelector(
@@ -382,7 +417,7 @@ class VeeamBROptionsFlow(OptionsFlowWithReload):
         wrong_port: int | None = None
 
         if user_input is not None:
-            test_data = {**self.config_entry.data, CONF_API_VERSION: user_input[CONF_API_VERSION]}
+            test_data = {**self.config_entry.data, **user_input}
 
             try:
                 await validate_input(self.hass, test_data)
@@ -416,6 +451,8 @@ class VeeamBROptionsFlow(OptionsFlowWithReload):
             )
             current_api_version = DEFAULT_API_VERSION
 
+        guards = client_guards(self.config_entry.data, self.config_entry.options)
+
         options_schema = probatio.Schema(
             {
                 probatio.Required(
@@ -427,6 +464,12 @@ class VeeamBROptionsFlow(OptionsFlowWithReload):
                         translation_key=CONF_API_VERSION,
                     )
                 ),
+                probatio.Optional(
+                    CONF_FOLLOW_REDIRECTS, default=guards["follow_redirects"]
+                ): cv.boolean,
+                probatio.Optional(
+                    CONF_UNLIMITED_RESPONSE, default=guards["unlimited_response"]
+                ): cv.boolean,
             }
         )
 
