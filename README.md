@@ -109,6 +109,10 @@ The integration supports the following configuration options:
 #### Optional Parameters
 - **Verify SSL**: Enable/disable SSL certificate verification (default: enabled)
   - Disable only if using self-signed certificates in a trusted environment
+- **Follow redirects**: Let the server redirect requests (default: disabled). veeam-br
+  refuses HTTP redirects unless you enable this
+- **Remove the response size limit**: Lift the cap on each response body (default: disabled).
+  veeam-br rejects any response larger than 16 MiB with a transport error unless you enable this
 - **API Version**: REST API revision to use. Defaults to *Automatic*, which detects the newest
   revision the server serves (configured via integration options)
 
@@ -123,6 +127,8 @@ The integration supports the following configuration options:
    - **Username**: Veeam server username
    - **Password**: Veeam server password
    - **Verify SSL**: Whether to verify SSL certificates (recommended: enabled)
+   - **Follow redirects** and **Remove the response size limit**: leave both off unless your
+     setup needs them (see Optional Parameters)
 5. Click **Submit**
 
 ### Reconfiguration

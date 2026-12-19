@@ -10,7 +10,9 @@
           "username": "Benutzername",
           "password": "Passwort",
           "verify_ssl": "SSL-Zertifikat überprüfen",
-          "api_version": "API-Version"
+          "api_version": "API-Version",
+          "follow_redirects": "Weiterleitungen folgen",
+          "unlimited_response_size": "Größenbegrenzung für Antworten aufheben"
         },
         "data_description": {
           "host": "Hostname oder IP-Adresse des Veeam Backup & Replication Servers",
@@ -18,7 +20,9 @@
           "username": "Benutzername mit Administratorrechten",
           "password": "Passwort für das angegebene Benutzerkonto",
           "verify_ssl": "SSL-Zertifikatüberprüfung aktivieren (nur bei selbstsignierten Zertifikaten deaktivieren)",
-          "api_version": "Zu verwendende Veeam REST API Version"
+          "api_version": "Zu verwendende Veeam REST API Version",
+          "follow_redirects": "Dem Server erlauben, Anfragen weiterzuleiten (standardmäßig abgelehnt)",
+          "unlimited_response_size": "Die Begrenzung von 16 MiB pro Antwortinhalt aufheben (standardmäßig aktiv)"
         }
       },
       "reconfigure": {
@@ -29,14 +33,18 @@
           "port": "Port",
           "username": "Benutzername",
           "password": "Passwort",
-          "verify_ssl": "SSL-Zertifikat überprüfen"
+          "verify_ssl": "SSL-Zertifikat überprüfen",
+          "follow_redirects": "Weiterleitungen folgen",
+          "unlimited_response_size": "Größenbegrenzung für Antworten aufheben"
         },
         "data_description": {
           "host": "Hostname oder IP-Adresse des Veeam Servers",
           "port": "REST API Port",
           "username": "Administrator-Benutzername",
           "password": "Benutzerpasswort",
-          "verify_ssl": "SSL-Zertifikate überprüfen"
+          "verify_ssl": "SSL-Zertifikate überprüfen",
+          "follow_redirects": "Dem Server erlauben, Anfragen weiterzuleiten (standardmäßig abgelehnt)",
+          "unlimited_response_size": "Die Begrenzung von 16 MiB pro Antwortinhalt aufheben (standardmäßig aktiv)"
         }
       },
       "reauth_confirm": {
@@ -73,10 +81,14 @@
         "title": "Veeam Backup & Replication Optionen",
         "description": "Konfigurieren Sie die Einstellungen der Veeam Backup & Replication Integration.",
         "data": {
-          "api_version": "API-Version"
+          "api_version": "API-Version",
+          "follow_redirects": "Weiterleitungen folgen",
+          "unlimited_response_size": "Größenbegrenzung für Antworten aufheben"
         },
         "data_description": {
-          "api_version": "Wählen Sie die Veeam REST API Version für diese Integration"
+          "api_version": "Wählen Sie die Veeam REST API Version für diese Integration",
+          "follow_redirects": "Dem Server erlauben, Anfragen weiterzuleiten (standardmäßig abgelehnt)",
+          "unlimited_response_size": "Die Begrenzung von 16 MiB pro Antwortinhalt aufheben (standardmäßig aktiv)"
         }
       }
     },

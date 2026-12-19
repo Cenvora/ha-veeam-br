@@ -10,7 +10,9 @@
           "username": "用户名",
           "password": "密码",
           "verify_ssl": "验证 SSL 证书",
-          "api_version": "API 版本"
+          "api_version": "API 版本",
+          "follow_redirects": "Follow redirects",
+          "unlimited_response_size": "Remove the response size limit"
         },
         "data_description": {
           "host": "Veeam Backup & Replication 服务器的主机名或 IP 地址",
@@ -18,7 +20,9 @@
           "username": "具有管理员权限的用户名",
           "password": "指定用户账户的密码",
           "verify_ssl": "启用 SSL 证书验证（仅对自签名证书禁用）",
-          "api_version": "要使用的 Veeam REST API 版本"
+          "api_version": "要使用的 Veeam REST API 版本",
+          "follow_redirects": "Allow the server to redirect requests (refused by default)",
+          "unlimited_response_size": "Lift the 16 MiB cap on each response body (on by default)"
         }
       },
       "reconfigure": {
@@ -29,14 +33,18 @@
           "port": "端口",
           "username": "用户名",
           "password": "密码",
-          "verify_ssl": "验证 SSL 证书"
+          "verify_ssl": "验证 SSL 证书",
+          "follow_redirects": "Follow redirects",
+          "unlimited_response_size": "Remove the response size limit"
         },
         "data_description": {
           "host": "Veeam 服务器的主机名或 IP 地址",
           "port": "REST API 端口",
           "username": "管理员用户名",
           "password": "用户密码",
-          "verify_ssl": "验证 SSL 证书"
+          "verify_ssl": "验证 SSL 证书",
+          "follow_redirects": "Allow the server to redirect requests (refused by default)",
+          "unlimited_response_size": "Lift the 16 MiB cap on each response body (on by default)"
         }
       },
       "reauth_confirm": {
@@ -73,10 +81,14 @@
         "title": "Veeam Backup & Replication 选项",
         "description": "配置 Veeam Backup & Replication 集成设置。",
         "data": {
-          "api_version": "API 版本"
+          "api_version": "API 版本",
+          "follow_redirects": "Follow redirects",
+          "unlimited_response_size": "Remove the response size limit"
         },
         "data_description": {
-          "api_version": "选择用于此集成的 Veeam REST API 版本"
+          "api_version": "选择用于此集成的 Veeam REST API 版本",
+          "follow_redirects": "Allow the server to redirect requests (refused by default)",
+          "unlimited_response_size": "Lift the 16 MiB cap on each response body (on by default)"
         }
       }
     },

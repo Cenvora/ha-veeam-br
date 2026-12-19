@@ -43,6 +43,7 @@ from .const import (
     UPDATE_INTERVAL,
     UPDATE_TIMEOUT,
     check_api_feature_availability,
+    client_guards,
     warm_feature_cache,
 )
 from .display import describe_error, humanize
@@ -702,6 +703,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         api_version=api_version,
         verify_tls=bool(verify_ssl),
         timeout=REQUEST_TIMEOUT,
+        **client_guards(entry.data, entry.options),
     )
 
     try:

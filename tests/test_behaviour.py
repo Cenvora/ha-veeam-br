@@ -194,7 +194,20 @@ class FakeClient:
     server: FakeServer
     instances: list[FakeClient] = []
 
-    def __init__(self, *, base_url, username, password, api_version, verify_tls, timeout):
+    def __init__(
+        self,
+        *,
+        base_url,
+        username,
+        password,
+        api_version,
+        verify_tls,
+        timeout,
+        follow_redirects=False,
+        unlimited_response=False,
+    ):
+        self.follow_redirects = follow_redirects
+        self.unlimited_response = unlimited_response
         self.host = base_url
         self.api_version = api_version
         self.verify_ssl = verify_tls
@@ -313,6 +326,32 @@ async def test_client_gets_a_timeout_and_the_tls_setting(hass: HomeAssistant, se
     client = FakeClient.instances[-1]
     assert client.timeout == 30.0
     assert client.verify_ssl is False
+
+
+async def test_the_sdk_guards_are_on_by_default(hass: HomeAssistant, server) -> None:
+    await setup(hass, make_entry())
+
+    client = FakeClient.instances[-1]
+    assert client.follow_redirects is False
+    assert client.unlimited_response is False
+
+
+async def test_the_sdk_guards_can_be_turned_off(hass: HomeAssistant, server) -> None:
+    await setup(hass, make_entry(follow_redirects=True, unlimited_response_size=True))
+
+    client = FakeClient.instances[-1]
+    assert client.follow_redirects is True
+    assert client.unlimited_response is True
+
+
+async def test_guard_options_override_entry_data(hass: HomeAssistant, server) -> None:
+    entry = make_entry(follow_redirects=True)
+    entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(entry, options={"follow_redirects": False})
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert FakeClient.instances[-1].follow_redirects is False
 
 
 async def test_a_first_refused_login_is_retried(hass: HomeAssistant, server) -> None:

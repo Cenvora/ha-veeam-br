@@ -10,7 +10,9 @@
           "username": "Username",
           "password": "Password",
           "verify_ssl": "Verify SSL Certificate",
-          "api_version": "API Version"
+          "api_version": "API Version",
+          "follow_redirects": "Follow redirects",
+          "unlimited_response_size": "Remove the response size limit"
         },
         "data_description": {
           "host": "Hostname or IP address of the Veeam Backup & Replication server",
@@ -18,7 +20,9 @@
           "username": "Username with administrator privileges",
           "password": "Password for the specified user account",
           "verify_ssl": "Enable SSL certificate verification (disable only for self-signed certificates)",
-          "api_version": "Leave on Automatic to detect the newest API version this server serves, or pick a version to pin it."
+          "api_version": "Leave on Automatic to detect the newest API version this server serves, or pick a version to pin it.",
+          "follow_redirects": "Allow the server to redirect requests (refused by default)",
+          "unlimited_response_size": "Lift the 16 MiB cap on each response body (on by default)"
         }
       },
       "reconfigure": {
@@ -29,14 +33,18 @@
           "port": "Port",
           "username": "Username",
           "password": "Password",
-          "verify_ssl": "Verify SSL Certificate"
+          "verify_ssl": "Verify SSL Certificate",
+          "follow_redirects": "Follow redirects",
+          "unlimited_response_size": "Remove the response size limit"
         },
         "data_description": {
           "host": "Hostname or IP address of the Veeam server",
           "port": "REST API port. Veeam B&R 13.1 and newer answer on 443; use 9419 for older releases (it still works on 13.1, but Veeam is deprecating it).",
           "username": "Administrator username",
           "password": "User password",
-          "verify_ssl": "Verify SSL certificates"
+          "verify_ssl": "Verify SSL certificates",
+          "follow_redirects": "Allow the server to redirect requests (refused by default)",
+          "unlimited_response_size": "Lift the 16 MiB cap on each response body (on by default)"
         }
       },
       "reauth_confirm": {
@@ -73,10 +81,14 @@
         "title": "Veeam Backup & Replication Options",
         "description": "Configure Veeam Backup & Replication integration settings.",
         "data": {
-          "api_version": "API Version"
+          "api_version": "API Version",
+          "follow_redirects": "Follow redirects",
+          "unlimited_response_size": "Remove the response size limit"
         },
         "data_description": {
-          "api_version": "Select Automatic to re-detect the newest API version this server serves."
+          "api_version": "Select Automatic to re-detect the newest API version this server serves.",
+          "follow_redirects": "Allow the server to redirect requests (refused by default)",
+          "unlimited_response_size": "Lift the 16 MiB cap on each response body (on by default)"
         }
       }
     },
