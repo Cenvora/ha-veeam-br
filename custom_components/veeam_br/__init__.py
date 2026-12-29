@@ -1020,7 +1020,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             )
         except (AuthError, SessionError):
             raise
-        except Exception as err:  # noqa: BLE001 - the repositories themselves still load
+        except Exception as err:  # the repositories themselves still load
             note_failure("repository_states", err)
             return None
 
@@ -1621,7 +1621,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 value = await fetcher()
             except (AuthError, SessionError):
                 raise
-            except Exception as err:  # noqa: BLE001 - one endpoint must not sink the rest
+            except Exception as err:  # one endpoint must not sink the rest
                 fetch_ok[key] = False
                 errors.append((key, err))
                 return previous.get(key, default)

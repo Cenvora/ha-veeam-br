@@ -10,29 +10,27 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import UUID
 
+import probatio
 import pytest
+from homeassistant.const import STATE_ON, STATE_UNAVAILABLE
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant.common import async_capture_events
 
-pytest.importorskip("pytest_homeassistant")
+from custom_components.veeam_br.const import DOMAIN
+from custom_components.veeam_br.move_copy import EVENT_MOVE_COPY
 
-import probatio  # noqa: E402
-from homeassistant.const import STATE_ON, STATE_UNAVAILABLE  # noqa: E402
-from homeassistant.core import HomeAssistant  # noqa: E402
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError  # noqa: E402
-from homeassistant.helpers import entity_registry as er  # noqa: E402
-from pytest_homeassistant.common import async_capture_events  # noqa: E402
-
-from custom_components.veeam_br.const import DOMAIN  # noqa: E402
-from custom_components.veeam_br.move_copy import EVENT_MOVE_COPY  # noqa: E402
-
-from .test_behaviour import (  # noqa: E402
+from .test_behaviour import (
     HEALTH_OK,
-    auto_enable_custom_integrations,  # noqa: F401 - the fixture
     error,
     make_entry,
     refresh,
     setup,
     state,
 )
+
+pytestmark = pytest.mark.usefixtures("enable_custom_integrations")
 
 SESSIONS = ("backups", "get_move_copy_sessions")
 MANAGE = ("backups", "manage_move_copy_session")

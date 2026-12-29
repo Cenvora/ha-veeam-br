@@ -41,7 +41,7 @@ async def _async_server_answers(client, base_url: str) -> bool:
     """Whether anything answers HTTP at base_url — any status counts."""
     try:
         response = await client.get(base_url, timeout=REACHABILITY_TIMEOUT)
-    except Exception as err:  # noqa: BLE001 - the question is only "did it answer"
+    except Exception as err:  # the question is only "did it answer"
         _LOGGER.debug("%s did not answer: %s", base_url, err)
         return False
     _LOGGER.debug("%s answered HTTP %s", base_url, response.status_code)
@@ -77,7 +77,7 @@ async def async_resolve_api_version(hass: HomeAssistant, data: dict[str, Any]) -
             verify_tls=bool(verify_ssl),
             timeout=REACHABILITY_TIMEOUT,
         )
-    except Exception as err:  # noqa: BLE001 - treated like "nothing detected"
+    except Exception as err:  # treated like "nothing detected"
         _LOGGER.debug("API version detection failed: %s", err)
         detected = None
     if detected is not None and detected not in API_VERSIONS:

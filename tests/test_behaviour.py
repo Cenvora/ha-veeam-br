@@ -13,23 +13,20 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-
-pytest.importorskip("pytest_homeassistant")
-
-from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState  # noqa: E402
-from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE  # noqa: E402
-from homeassistant.core import HomeAssistant  # noqa: E402
-from homeassistant.exceptions import HomeAssistantError  # noqa: E402
-from homeassistant.helpers import device_registry as dr  # noqa: E402
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers import issue_registry as ir  # noqa: E402
-from homeassistant.util import dt as dt_util  # noqa: E402
-from pytest_homeassistant.common import MockConfigEntry  # noqa: E402
-from veeam_br import AuthError, SessionError, TransportError  # noqa: E402
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant.common import MockConfigEntry
+from veeam_br import AuthError, SessionError, TransportError
 
-from custom_components.veeam_br.api_version import ServerUnreachableError  # noqa: E402
-from custom_components.veeam_br.auth_grace import AUTH_GRACE  # noqa: E402
-from custom_components.veeam_br.const import DOMAIN  # noqa: E402
+from custom_components.veeam_br.api_version import ServerUnreachableError
+from custom_components.veeam_br.auth_grace import AUTH_GRACE
+from custom_components.veeam_br.const import DOMAIN
 
 HOST = "vbr01.example.com"
 

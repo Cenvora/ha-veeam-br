@@ -12,26 +12,23 @@ import shutil
 from pathlib import Path
 
 import pytest
-
-pytest.importorskip("pytest_homeassistant")
-
-from homeassistant.core import HomeAssistant  # noqa: E402
-from homeassistant.helpers import device_registry as dr  # noqa: E402
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from homeassistant.setup import async_setup_component  # noqa: E402
-from pytest_homeassistant.common import (  # noqa: E402
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant.common import (
     MockConfigEntry,
     async_mock_service,
 )
 
-from custom_components.veeam_br.const import DOMAIN  # noqa: E402
-from custom_components.veeam_br.malware import EVENT_MALWARE  # noqa: E402
-from custom_components.veeam_br.move_copy import EVENT_MOVE_COPY  # noqa: E402
-from custom_components.veeam_br.recovery_appliances import EVENT_RECOVERY_APPLIANCE  # noqa: E402
-from custom_components.veeam_br.security_analyzer import (  # noqa: E402
+from custom_components.veeam_br.const import DOMAIN
+from custom_components.veeam_br.malware import EVENT_MALWARE
+from custom_components.veeam_br.move_copy import EVENT_MOVE_COPY
+from custom_components.veeam_br.recovery_appliances import EVENT_RECOVERY_APPLIANCE
+from custom_components.veeam_br.security_analyzer import (
     EVENT_BEST_PRACTICE_VIOLATION,
 )
-from custom_components.veeam_br.security_events import (  # noqa: E402
+from custom_components.veeam_br.security_events import (
     EVENT_APPLIANCE,
     EVENT_APPROVAL_REQUESTED,
 )

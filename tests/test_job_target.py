@@ -5,20 +5,18 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from homeassistant.const import EntityCategory
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 
-pytest.importorskip("pytest_homeassistant")
-
-from homeassistant.const import EntityCategory  # noqa: E402
-from homeassistant.core import HomeAssistant  # noqa: E402
-from homeassistant.helpers import entity_registry as er  # noqa: E402
-
-from .test_behaviour import (  # noqa: E402
-    auto_enable_custom_integrations,  # noqa: F401 - the fixture
+from .test_behaviour import (
     job,
     make_entry,
     paged,
     setup,
 )
+
+pytestmark = pytest.mark.usefixtures("enable_custom_integrations")
 
 JOBS = ("jobs", "get_all_jobs_states")
 TARGET = "sensor.vbr_job_nightly_vms_target"

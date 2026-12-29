@@ -9,21 +9,17 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
+from homeassistant.const import STATE_ON, STATE_UNAVAILABLE
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant.common import async_capture_events
 
-pytest.importorskip("pytest_homeassistant")
-
-from homeassistant.const import STATE_ON, STATE_UNAVAILABLE  # noqa: E402
-from homeassistant.core import HomeAssistant  # noqa: E402
-from homeassistant.helpers import entity_registry as er  # noqa: E402
-from pytest_homeassistant.common import async_capture_events  # noqa: E402
-
-from custom_components.veeam_br.recovery_appliances import (  # noqa: E402
+from custom_components.veeam_br.recovery_appliances import (
     EVENT_RECOVERY_APPLIANCE,
 )
 
-from .test_behaviour import (  # noqa: E402
+from .test_behaviour import (
     HEALTH_OK,
-    auto_enable_custom_integrations,  # noqa: F401 - the fixture
     error,
     make_entry,
     paged,
@@ -31,6 +27,8 @@ from .test_behaviour import (  # noqa: E402
     setup,
     state,
 )
+
+pytestmark = pytest.mark.usefixtures("enable_custom_integrations")
 
 APPLIANCES = ("agents", "get_agents_recovery_appliances")
 SENSOR = "sensor.vbr_server_vbr01_recovery_appliances_connected"

@@ -104,7 +104,7 @@ async def async_find_working_port(
             verify_tls=bool(verify_ssl),
             timeout=REQUEST_TIMEOUT,
         )
-    except Exception as err:  # noqa: BLE001 - a failed probe just means no advice to give
+    except Exception as err:  # a failed probe just means no advice to give
         _LOGGER.debug("Port probe failed: %s", err)
         return None
 

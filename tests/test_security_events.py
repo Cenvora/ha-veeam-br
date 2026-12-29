@@ -9,16 +9,13 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
+from homeassistant.const import STATE_OFF, STATE_ON
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant.common import async_capture_events
 
-pytest.importorskip("pytest_homeassistant")
-
-from homeassistant.const import STATE_OFF, STATE_ON  # noqa: E402
-from homeassistant.core import HomeAssistant  # noqa: E402
-from homeassistant.helpers import entity_registry as er  # noqa: E402
-from pytest_homeassistant.common import async_capture_events  # noqa: E402
-
-from custom_components.veeam_br.const import DOMAIN  # noqa: E402
-from custom_components.veeam_br.security_events import (  # noqa: E402
+from custom_components.veeam_br.const import DOMAIN
+from custom_components.veeam_br.security_events import (
     EVENT_APPLIANCE,
     EVENT_APPROVAL_REQUESTED,
     REQUESTS_LISTED,
@@ -26,8 +23,7 @@ from custom_components.veeam_br.security_events import (  # noqa: E402
     summarize_approvals,
 )
 
-from .test_behaviour import (  # noqa: E402
-    auto_enable_custom_integrations,  # noqa: F401 - the fixture
+from .test_behaviour import (
     error,
     make_entry,
     paged,
@@ -35,6 +31,8 @@ from .test_behaviour import (  # noqa: E402
     setup,
     state,
 )
+
+pytestmark = pytest.mark.usefixtures("enable_custom_integrations")
 
 APPROVALS = ("security", "get_all_approval_events")
 APPLIANCE = ("security", "get_all_software_appliance_events")

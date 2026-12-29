@@ -18,7 +18,7 @@ def _veeam_br_version() -> str:
         return version("veeam-br")
     except PackageNotFoundError:
         return "not installed"
-    except Exception as err:  # noqa: BLE001 - diagnostics must never raise
+    except Exception as err:  # diagnostics must never raise
         return f"unknown ({err})"
 
 
