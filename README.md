@@ -326,7 +326,7 @@ Veeam B&R 13.2 (API `1.3-rev3`) adds two feeds to the **Security** device.
 | ------ | ----- |
 | Pending Approvals | Four-eyes authorization requests waiting for a second administrator; the 25 closest to expiring in `requests`, with who asked and when each expires |
 | Approval Pending | On while any request is waiting; `requests` lists their names |
-| Last Appliance Event | When the latest Veeam Software Appliance event was created; name, description, severity and who caused it as attributes. Looks past the last day at startup, so it keeps its value through a quiet day or a restart |
+| Last Appliance Event | When the latest Veeam Software Appliance event was created; its severity as an attribute (what happened and who caused it are on the [`veeam_br_appliance_event`](#four-eyes-approvals-and-appliance-events) event only, as entity attributes are readable by every Home Assistant user). Looks past the last day at startup, so it keeps its value through a quiet day or a restart |
 | Appliance Events (24h) | Appliance events created in the last 24 hours, with a `by_severity` breakdown |
 
 Appliance events come from Veeam Software, Infrastructure and Hardened Appliances: sign-in
@@ -467,7 +467,7 @@ device appears. Servers that are not clustered get no cluster device and no extr
 | Last Online | Diagnostic timestamp |
 | Cluster Endpoint | Diagnostic; DNS name, cross-subnet mode and endpoint migration as attributes |
 | Primary / Secondary Node State | Patroni state, e.g. `Running`, `Streaming`, `Crashed` |
-| Primary / Secondary Node Role | `Leader`, `Replica`, `StandbyLeader`, `SyncStandby` |
+| Primary / Secondary Node Role | `Leader`, `Replica`, `Standby leader`, `Sync standby` (the API identifier is in `raw_value`) |
 | Primary / Secondary Node Lag | Replication lag in MB |
 
 ### Switchover vs failover
@@ -622,7 +622,7 @@ nothing to pick; each can be limited to one Veeam server when you run several.
 
 For job automations, use the **Last Result** sensor, not **Status**. Status reports what the
 job is doing (`Running`, `Inactive`, `Disabled`); the pass/fail outcome of the last run is on
-Last Result (`Success`, `Warning`, `Failed`, `None`). An automation keyed on Status would never
+Last Result (`Success`, `Warning`, `Failed`, `No result`). An automation keyed on Status would never
 see a failure.
 
 ## Example Automations
@@ -635,7 +635,7 @@ automation:
     trigger:
       - platform: state
         entity_id: sensor.vbr_job_my_backup_job_last_result
-        to: "failed"
+        to: "Failed"
     action:
       - service: notify.notify
         data:
@@ -658,8 +658,8 @@ automation:
           message: >
             {% set ns = namespace(jobs=[]) %}
             {% for sensor in states.sensor %}
-              {% if sensor.entity_id.endswith('_status') and device_attr(sensor.entity_id, 'manufacturer') == 'Veeam' and device_attr(sensor.entity_id, 'model') == 'Backup Job' %}
-                {% set ns.jobs = ns.jobs + [sensor.name | replace(' Status', '') ~ ': ' ~ sensor.state] %}
+              {% if sensor.entity_id.endswith('_last_result') and device_attr(sensor.entity_id, 'manufacturer') == 'Veeam' and device_attr(sensor.entity_id, 'model') == 'Backup Job' %}
+                {% set ns.jobs = ns.jobs + [sensor.name | replace(' Last Result', '') ~ ': ' ~ sensor.state] %}
               {% endif %}
             {% endfor %}
             {{ ns.jobs | join('\n') if ns.jobs else 'No Veeam backup jobs found.' }}

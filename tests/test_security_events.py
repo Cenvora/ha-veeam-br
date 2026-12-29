@@ -112,7 +112,9 @@ async def test_pending_approvals_and_appliance_events_are_reported(
     assert last.state == (NOW - timedelta(hours=1)).isoformat(timespec="seconds")
     assert last.attributes["event_id"] == "e-2"
     assert last.attributes["severity"] == "Error"
-    assert last.attributes["created_by"] == "VBR01\\security"
+    # Who and what stay off the entity: sign-in attempts would be readable by every user
+    for key in ("name", "description", "created_by"):
+        assert key not in last.attributes
 
     recent = hass.states.get(entity(hass, entry, "sensor", "security_appliance_events_24h"))
     assert recent.state == "3"

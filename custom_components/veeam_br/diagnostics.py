@@ -50,9 +50,11 @@ async def async_get_config_entry_diagnostics(
         },
         "coordinator": {
             "last_update_success": coordinator.last_update_success,
-            "last_update_success_time": (
-                coordinator.last_update_success_time.isoformat()
-                if coordinator.last_update_success_time
+            # A plain DataUpdateCoordinator keeps no success time, so report the one the poll
+            # records itself
+            "last_successful_poll": (
+                poll.isoformat()
+                if (poll := (data.get("diagnostics") or {}).get("last_successful_poll"))
                 else None
             ),
         },

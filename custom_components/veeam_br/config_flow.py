@@ -41,6 +41,11 @@ from .sdk import SdkClient
 
 _LOGGER = logging.getLogger(__name__)
 
+# Declared as a password so the frontend masks it and password managers treat it as one
+PASSWORD_SELECTOR = selector.TextSelector(
+    selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+)
+
 
 class WrongPortError(ConnectionError):
     """The configured port did not answer, but another REST API port did.
@@ -251,7 +256,7 @@ class VeeamBRConfigFlow(ConfigFlow, domain=DOMAIN):
                     probatio.Required(
                         CONF_USERNAME, default=reconf_entry.data.get(CONF_USERNAME)
                     ): cv.string,
-                    probatio.Required(CONF_PASSWORD): cv.string,
+                    probatio.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
                     probatio.Optional(
                         CONF_VERIFY_SSL,
                         default=reconf_entry.data.get(CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL),
@@ -320,7 +325,7 @@ class VeeamBRConfigFlow(ConfigFlow, domain=DOMAIN):
                     probatio.Required(
                         CONF_USERNAME, default=reauth_entry.data.get(CONF_USERNAME)
                     ): cv.string,
-                    probatio.Required(CONF_PASSWORD): cv.string,
+                    probatio.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
                 }
             ),
             errors=errors,
@@ -376,7 +381,7 @@ class VeeamBRConfigFlow(ConfigFlow, domain=DOMAIN):
                 probatio.Required(CONF_HOST, default=host_default): cv.string,
                 probatio.Required(CONF_PORT, default=port_default): cv.port,
                 probatio.Required(CONF_USERNAME, default=username_default): cv.string,
-                probatio.Required(CONF_PASSWORD): cv.string,
+                probatio.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
                 probatio.Optional(CONF_VERIFY_SSL, default=verify_ssl_default): cv.boolean,
                 probatio.Optional(
                     CONF_FOLLOW_REDIRECTS, default=guards["follow_redirects"]

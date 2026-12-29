@@ -356,7 +356,6 @@ class VeeamServerConnectedSensor(VeeamServerBinarySensorBase):
 class VeeamLicenseAutoUpdateSensor(VeeamLicenseBinarySensorBase):
     """Binary sensor for Veeam License Auto Update."""
 
-    _attr_device_class = BinarySensorDeviceClass.UPDATE
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, coordinator, config_entry):

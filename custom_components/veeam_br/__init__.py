@@ -206,9 +206,9 @@ def _parse_ha_cluster_node(node, get_enum_value, get_uuid_value) -> dict | None:
         "name": getattr(node, "name", None) or "Unknown",
         "ip_address": getattr(node, "ip_address", None) or None,
         "fqdn": getattr(node, "fqdn", None) or None,
-        "role": humanize(get_enum_value(getattr(node, "role", None)), "Unknown"),
+        "role": humanize(get_enum_value(getattr(node, "role", None))),
         "role_raw": get_enum_value(getattr(node, "role", None)),
-        "state": humanize(get_enum_value(getattr(node, "state", None)), "Unknown"),
+        "state": humanize(get_enum_value(getattr(node, "state", None))),
         "state_raw": get_enum_value(getattr(node, "state", None)),
         "timeline": getattr(node, "timeline", None) or None,
         "lag_mb": lag_mb if isinstance(lag_mb, (int, float)) else None,
@@ -331,7 +331,7 @@ def _license_datetime(license_data, field: str):
     return None
 
 
-def _license_text(license_data, field: str, default: str = "Unknown") -> str:
+def _license_text(license_data, field: str, default: str | None = None) -> str | None:
     """Read a license string, treating blank as absent.
 
     A license with no support contract reports supportId as "", which would otherwise show as
@@ -382,7 +382,7 @@ def _license_instance_usage(license_data) -> dict:
     if isinstance(objects, list):
         usage["instance_objects"] = [
             {
-                "type": _license_text(item, "type_", default="Unknown"),
+                "type": _license_text(item, "type_"),
                 "count": _number_or_none(item, "count"),
                 "used": _number_or_none(item, "used_instances_number"),
             }
@@ -403,7 +403,7 @@ def _cluster_absent_reason(result) -> tuple[bool, str]:
     normal case and not worth a warning. But 401, 403 and 500 come back as an Error too, and
     treating those as "no cluster" would hide a real failure behind a debug line.
     """
-    message = _license_text(result, "message", default="")
+    message = _license_text(result, "message") or ""
     extras = getattr(result, "additional_properties", {}) or {}
     status_code = extras.get("status")
 
@@ -770,7 +770,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     stateless_repositories: set[str] = set()
 
     # Helper function to safely get enum value
-    def get_enum_value(enum_val, default="unknown"):
+    def get_enum_value(enum_val, default=None):
         """Extract enum value, handling enum members, unknown values kept as str, and UNSET."""
         if enum_val is None or enum_val is UNSET:
             return default
@@ -919,11 +919,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     {
                         "id": job_id,
                         "name": job.name or "Unknown",
-                        "type": humanize(get_enum_value(job.type_), "Unknown"),
+                        "type": humanize(get_enum_value(job.type_)),
                         "type_raw": get_enum_value(job.type_),
-                        "status": humanize(get_enum_value(job.status), "Unknown"),
+                        "status": humanize(get_enum_value(job.status)),
                         "status_raw": get_enum_value(job.status),
-                        "last_result": humanize(get_enum_value(job.last_result), "Unknown"),
+                        "last_result": humanize(get_enum_value(job.last_result)),
                         "last_result_raw": get_enum_value(job.last_result),
                         "last_run": get_datetime_value(job.last_run),
                         "next_run": get_datetime_value(job.next_run),
@@ -952,20 +952,27 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             raise UnexpectedResponseError(
                 f"server info endpoint answered {_describe_response(server_data)}"
             )
+        # Generated models answer UNSET, not the getattr default, for a field the server left
+        # out, so every field goes through a helper that maps that to None
         platform = getattr(server_data, "platform", None)
+        if _is_unset(platform):
+            platform = None
+        patches = getattr(server_data, "patches", None)
+
+        def text(name: str) -> str | None:
+            return _text_or_none(getattr(server_data, name, None))
+
         return {
-            "vbr_id": getattr(server_data, "vbr_id", "Unknown"),
-            "name": getattr(server_data, "name", "Unknown"),
-            "build_version": getattr(server_data, "build_version", "Unknown"),
-            "patches": getattr(server_data, "patches", []),
-            "database_vendor": getattr(server_data, "database_vendor", "Unknown"),
-            "sql_server_edition": getattr(server_data, "sql_server_edition", "Unknown"),
-            "sql_server_version": getattr(server_data, "sql_server_version", "Unknown"),
-            "database_schema_version": getattr(server_data, "database_schema_version", "Unknown"),
-            "database_content_version": getattr(server_data, "database_content_version", "Unknown"),
-            "platform": (
-                platform.value if hasattr(platform, "value") else str(platform or "Unknown")
-            ),
+            "vbr_id": _text_or_none(get_uuid_value(getattr(server_data, "vbr_id", None))),
+            "name": text("name"),
+            "build_version": text("build_version"),
+            "patches": list(patches) if isinstance(patches, (list, tuple)) else [],
+            "database_vendor": text("database_vendor"),
+            "sql_server_edition": text("sql_server_edition"),
+            "sql_server_version": text("sql_server_version"),
+            "database_schema_version": text("database_schema_version"),
+            "database_content_version": text("database_content_version"),
+            "platform": (platform.value if hasattr(platform, "value") else _text_or_none(platform)),
         }
 
     async def fetch_license_info() -> dict:
@@ -976,7 +983,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 f"license endpoint answered {_describe_response(license_data)}"
             )
 
-        def get_license_enum_attr(obj, attr_name, default="Unknown"):
+        def get_license_enum_attr(obj, attr_name, default=None):
             """Extract enum value from object attribute, handling both enum types and UNSET."""
             attr = getattr(obj, attr_name, None)
             if attr is None or _is_unset(attr):
@@ -986,21 +993,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             return str(attr)
 
         return {
-            "status": humanize(get_license_enum_attr(license_data, "status"), "Unknown"),
+            "status": humanize(get_license_enum_attr(license_data, "status")),
             "status_raw": get_license_enum_attr(license_data, "status"),
-            "edition": humanize(get_license_enum_attr(license_data, "edition"), "Unknown"),
+            "edition": humanize(get_license_enum_attr(license_data, "edition")),
             "edition_raw": get_license_enum_attr(license_data, "edition"),
             # Note: type_ with underscore
-            "type": humanize(get_license_enum_attr(license_data, "type_"), "Unknown"),
+            "type": humanize(get_license_enum_attr(license_data, "type_")),
             "type_raw": get_license_enum_attr(license_data, "type_"),
             "expiration_date": _license_datetime(license_data, "expiration_date"),
             "support_expiration_date": _license_datetime(license_data, "support_expiration_date"),
             "support_id": _license_text(license_data, "support_id"),
-            "auto_update_enabled": getattr(license_data, "auto_update_enabled", False),
+            "auto_update_enabled": _bool_or_none(license_data, "auto_update_enabled"),
             "licensed_to": _license_text(license_data, "licensed_to"),
             "cloud_connect": get_license_enum_attr(license_data, "cloud_connect"),
-            "free_agent_instance_consumption_enabled": getattr(
-                license_data, "free_agent_instance_consumption_enabled", False
+            "free_agent_instance_consumption_enabled": _bool_or_none(
+                license_data, "free_agent_instance_consumption_enabled"
             ),
             **_license_instance_usage(license_data),
         }
@@ -1048,7 +1055,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     "id": repo_id,
                     "name": repo.name or "Unknown",
                     "description": repo.description or "",
-                    "type": humanize(type_raw, "Unknown"),
+                    "type": humanize(type_raw),
                     "type_raw": type_raw,
                     "unique_id": (repo.unique_id if repo.unique_id is not UNSET else None),
                     # Whether capacity and online state are known this cycle. False when the
@@ -1149,7 +1156,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                         # enum would walk its characters, so both forms are handled.
                         raw_status = extent.status if extent.status is not UNSET else []
                         if isinstance(raw_status, list):
-                            status_values = [get_enum_value(s) for s in raw_status]
+                            status_values = [
+                                v for s in raw_status if (v := get_enum_value(s)) is not None
+                            ]
                         elif hasattr(raw_status, "value"):
                             status_values = [raw_status.value]
                         else:
@@ -1203,7 +1212,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                         "id": proxy_id,
                         "name": proxy.name or "Unknown",
                         "description": getattr(proxy, "description", "") or "",
-                        "type": humanize(get_enum_value(proxy.type_), "Unknown"),
+                        "type": humanize(get_enum_value(proxy.type_)),
                         "type_raw": get_enum_value(proxy.type_),
                         "host_id": get_uuid_value(getattr(proxy, "host_id", None)),
                         "host_name": getattr(proxy, "host_name", None) or None,
@@ -1266,7 +1275,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                         ),
                         "cache_size": _number_or_none(cache, "cache_size") if has_cache else None,
                         "cache_size_unit": (
-                            get_enum_value(getattr(cache, "cache_size_unit", None), "Unknown")
+                            get_enum_value(getattr(cache, "cache_size_unit", None))
                             if has_cache
                             else None
                         ),

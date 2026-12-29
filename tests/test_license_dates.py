@@ -165,10 +165,10 @@ def test_summary_order_is_instance_then_socket_then_capacity(helpers):
     "value,expected",
     [
         ("01234567", "01234567"),
-        ("", "Unknown"),
-        ("   ", "Unknown"),
-        (UNSET, "Unknown"),
-        (None, "Unknown"),
+        ("", None),
+        ("   ", None),
+        (UNSET, None),
+        (None, None),
     ],
     ids=["set", "empty", "whitespace", "unset", "none"],
 )

@@ -767,3 +767,60 @@ async def test_license_expiration_repair_is_cleared_on_removal(hass: HomeAssista
 
     await hass.config_entries.async_remove(entry.entry_id)
     assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+
+
+# ---------------------------------------------------------------------------
+# Review fixes: job status, absent fields, diagnostics
+# ---------------------------------------------------------------------------
+
+
+async def test_job_status_reports_what_the_job_is_doing(hass: HomeAssistant, server) -> None:
+    """Status is the job's state; the outcome of the last run is on Last Result only."""
+    entry = make_entry()
+    await setup(hass, entry)
+    assert state(hass, "sensor.vbr_job_nightly_vms_status") == "Stopped"
+    assert state(hass, "sensor.vbr_job_nightly_vms_last_result") == "Success"
+
+    running = job()
+    running.status = "Running"
+    server.responses[("jobs", "get_all_jobs_states")] = paged([running])
+    await refresh(hass, entry)
+    status = hass.states.get("sensor.vbr_job_nightly_vms_status")
+    assert status.state == "Running"
+    assert status.attributes["icon"] == "mdi:backup-restore"
+
+
+async def test_fields_the_server_leaves_out_are_unknown_not_unset(
+    hass: HomeAssistant, server
+) -> None:
+    """Generated models answer UNSET for an absent field, which getattr defaults never see."""
+    from custom_components.veeam_br.sdk import UNSET
+
+    info = server.responses[("service", "get_server_info")]
+    info.sql_server_edition = UNSET
+    info.sql_server_version = UNSET
+    info.patches = UNSET
+    license_data = server.responses[("license_", "get_installed_license")]
+    license_data.auto_update_enabled = UNSET
+    entry = make_entry()
+    await setup(hass, entry)
+
+    for entity_id in (
+        "sensor.vbr_server_vbr01_sql_server_edition",
+        "sensor.vbr_server_vbr01_sql_server_version",
+    ):
+        assert state(hass, entity_id) == "unknown"
+    assert state(hass, "binary_sensor.vbr_license_vbr01_auto_update_enabled") == "unknown"
+    assert state(hass, "sensor.vbr_server_vbr01_build_version") == "13.0.1"
+
+
+async def test_diagnostics_download(hass: HomeAssistant, server) -> None:
+    from custom_components.veeam_br.diagnostics import async_get_config_entry_diagnostics
+
+    entry = make_entry()
+    await setup(hass, entry)
+    result = await async_get_config_entry_diagnostics(hass, entry)
+
+    coordinator = result["coordinator"]
+    assert coordinator["last_update_success"] is True
+    assert coordinator["last_successful_poll"] is not None

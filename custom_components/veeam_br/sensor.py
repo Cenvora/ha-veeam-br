@@ -477,22 +477,16 @@ class VeeamJobStatusSensor(VeeamJobBaseSensor):
         job = self._job()
         if not job:
             return None
-        status = job.get("status", "").lower()
-        if status in ("running", "starting"):
-            return "running"
-        last_result = job.get("last_result", "").lower()
-        return last_result if last_result else "unknown"
+        # What the job is doing (Running, Inactive, Disabled); the outcome is on Last Result
+        return job.get("status") or None
 
     def _compute_icon(self) -> str:
-        state = self.native_value
-        if state == "running":
+        job = self._job()
+        status = str((job or {}).get("status_raw") or "").lower()
+        if status in ("running", "starting"):
             return "mdi:backup-restore"
-        if state == "success":
-            return "mdi:check-circle"
-        if state == "warning":
-            return "mdi:alert"
-        if state == "failed":
-            return "mdi:close-circle"
+        if status == "disabled":
+            return "mdi:pause-circle"
         return "mdi:cloud-sync"
 
     def _compute_extra_state_attributes(self) -> dict[str, Any]:
@@ -627,11 +621,11 @@ class VeeamJobLastResultSensor(VeeamJobBaseSensor):
         job = self._job()
         if not job:
             return None
-        last_result = job.get("last_result", "").lower()
-        return last_result if last_result else "unknown"
+        return job.get("last_result") or None
 
     def _compute_icon(self) -> str:
-        state = self.native_value
+        job = self._job()
+        state = str((job or {}).get("last_result_raw") or "").lower()
         if state == "success":
             return "mdi:check-circle"
         if state == "warning":
@@ -1023,7 +1017,7 @@ class VeeamRepositoryTypeSensor(VeeamRepositoryBaseSensor):
 
     def _compute_native_value(self) -> str | None:
         repo = self._repository()
-        return repo.get("type", "unknown") if repo else None
+        return (repo.get("type") or None) if repo else None
 
     def _compute_icon(self) -> str:
         repo = self._repository()
@@ -1476,11 +1470,16 @@ class VeeamHAClusterNodeRoleSensor(VeeamHAClusterNodeSensorBase):
         leader = (role or "").lower() == "leader"
         return "mdi:crown" if leader else "mdi:account-group"
 
+    def _compute_extra_state_attributes(self) -> dict[str, Any]:
+        node = self._node_data()
+        return {"raw_value": node.get("role_raw") if node else None}
+
     def _update_attrs(self) -> None:
         super()._update_attrs()
         value = self._compute_native_value()
         self._attr_native_value = value
         self._attr_icon = self._compute_icon(value)
+        self._attr_extra_state_attributes = self._compute_extra_state_attributes()
 
 
 class VeeamHAClusterNodeLagSensor(VeeamHAClusterNodeSensorBase):
@@ -1835,7 +1834,6 @@ class VeeamLastMalwareEventSensor(VeeamSecurityBaseSensor):
             "machine": event.get("machine"),
             "details": event.get("details"),
             "engine": event.get("engine"),
-            "created_by": event.get("created_by"),
             "creation_time": creation_time.isoformat() if creation_time else None,
         }
 
@@ -1945,12 +1943,12 @@ class VeeamLastApplianceEventSensor(VeeamSecurityBaseSensor):
 
     def _compute_extra_state_attributes(self) -> dict[str, Any]:
         event = self._event() or {}
+        # Appliance events include sign-in attempts and account locks: who and what stay on the
+        # veeam_br_appliance_event bus event, as entity attributes are readable by every user
+        # and kept by the recorder
         return {
             "event_id": event.get("id"),
-            "name": event.get("name"),
-            "description": event.get("description"),
             "severity": event.get("severity"),
-            "created_by": event.get("created_by"),
             "received_time": received.isoformat()
             if (received := event.get("received_time"))
             else None,
