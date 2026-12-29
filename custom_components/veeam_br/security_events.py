@@ -29,6 +29,10 @@ APPLIANCE_RECENT_HOURS = 24
 
 # How many pending requests Pending Approvals lists in its attributes. The count is exact.
 REQUESTS_LISTED = 25
+# What Pending Approvals shows of each request. Who asked and why stay on the
+# veeam_br_approval_requested event: entity attributes are readable by every Home Assistant user
+# and kept by the recorder.
+REQUEST_ATTRIBUTE_FIELDS = ("id", "name", "state", "creation_time", "expiration_time")
 
 
 def _text(value: Any) -> str | None:
@@ -78,7 +82,7 @@ def parse_appliance_event(
 
 
 def summarize_approvals(pending: list[dict[str, Any]]) -> dict[str, Any]:
-    """The pending count, and the requests closest to expiring first, for a notification."""
+    """The pending count, and the requests closest to expiring first, for the entity attributes."""
 
     def expires(request: dict[str, Any]) -> float:
         value = request.get("expiration_time")
@@ -87,7 +91,10 @@ def summarize_approvals(pending: list[dict[str, Any]]) -> dict[str, Any]:
     ordered = sorted(pending, key=expires)
     return {
         "pending": len(pending),
-        "requests": [with_iso_times(request) for request in ordered[:REQUESTS_LISTED]],
+        "requests": [
+            with_iso_times({field: request.get(field) for field in REQUEST_ATTRIBUTE_FIELDS})
+            for request in ordered[:REQUESTS_LISTED]
+        ],
     }
 
 

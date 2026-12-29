@@ -1832,7 +1832,7 @@ class VeeamLastMalwareEventSensor(VeeamSecurityBaseSensor):
             "state": event.get("state"),
             "source": event.get("source"),
             "machine": event.get("machine"),
-            "details": event.get("details"),
+            # The free-text details stay on the veeam_br_malware_event event only
             "engine": event.get("engine"),
             "creation_time": creation_time.isoformat() if creation_time else None,
         }

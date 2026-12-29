@@ -244,7 +244,7 @@ scans, antivirus scans, and events marked by an external tool or by hand.
 
 | Entity | API version | Notes |
 | ------ | ----------- | ----- |
-| Last Malware Event | all | When the latest event was detected; machine, severity, type, engine, details and state as attributes |
+| Last Malware Event | all | When the latest event was detected; machine, severity, type, engine and state as attributes (the details text is on the `veeam_br_malware_event` event only) |
 | Malware Events (24h) | all | Events created in the last 24 hours, with a `by_severity` breakdown |
 | Infected Objects | `1.3-rev2` | Backed-up objects currently marked infected |
 | Suspicious Objects | `1.3-rev2` | Backed-up objects currently marked suspicious |
@@ -324,7 +324,7 @@ Veeam B&R 13.2 (API `1.3-rev3`) adds two feeds to the **Security** device.
 
 | Entity | Notes |
 | ------ | ----- |
-| Pending Approvals | Four-eyes authorization requests waiting for a second administrator; the 25 closest to expiring in `requests`, with who asked and when each expires |
+| Pending Approvals | Four-eyes authorization requests waiting for a second administrator; the 25 closest to expiring in `requests`, with each one's name and expiry (who asked and why are on the [`veeam_br_approval_requested`](#four-eyes-approvals-and-appliance-events) event only) |
 | Approval Pending | On while any request is waiting; `requests` lists their names |
 | Last Appliance Event | When the latest Veeam Software Appliance event was created; its severity as an attribute (what happened and who caused it are on the [`veeam_br_appliance_event`](#four-eyes-approvals-and-appliance-events) event only, as entity attributes are readable by every Home Assistant user). Looks past the last day at startup, so it keeps its value through a quiet day or a restart |
 | Appliance Events (24h) | Appliance events created in the last 24 hours, with a `by_severity` breakdown |

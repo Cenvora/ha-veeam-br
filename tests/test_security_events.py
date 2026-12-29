@@ -27,6 +27,7 @@ from custom_components.veeam_br.security_events import (  # noqa: E402
 )
 
 from .test_behaviour import (  # noqa: E402
+    auto_enable_custom_integrations,  # noqa: F401 - the fixture
     error,
     make_entry,
     paged,
@@ -34,8 +35,6 @@ from .test_behaviour import (  # noqa: E402
     setup,
     state,
 )
-from .test_behaviour import auto_enable_custom_integrations  # noqa: F401 - the fixture
-from .test_behaviour import server  # noqa: F401 - the fixture
 
 APPROVALS = ("security", "get_all_approval_events")
 APPLIANCE = ("security", "get_all_software_appliance_events")
@@ -72,14 +71,15 @@ def entity(hass: HomeAssistant, entry, domain: str, suffix: str) -> str | None:
     return er.async_get(hass).async_get_entity_id(domain, DOMAIN, f"{entry.entry_id}_{suffix}")
 
 
-def calls(server, key) -> list[dict]:  # noqa: F811
+def calls(server, key) -> list[dict]:
     return [
         kwargs for namespace, operation, kwargs in server.calls if (namespace, operation) == key
     ]
 
 
 async def test_pending_approvals_and_appliance_events_are_reported(
-    hass: HomeAssistant, server  # noqa: F811
+    hass: HomeAssistant,
+    server,
 ) -> None:
     server.responses[APPROVALS] = paged(
         [
@@ -100,9 +100,15 @@ async def test_pending_approvals_and_appliance_events_are_reported(
     pending = hass.states.get(entity(hass, entry, "sensor", "security_pending_approvals"))
     assert pending.state == "2"
     assert [r["id"] for r in pending.attributes["requests"]] == ["a-2", "a-1"]
-    assert pending.attributes["requests"][0]["expiration_time"] == (
-        NOW + timedelta(hours=0.5)
-    ).isoformat()
+    assert (
+        pending.attributes["requests"][0]["expiration_time"]
+        == (NOW + timedelta(hours=0.5)).isoformat()
+    )
+    # Who asked and why stay on the veeam_br_approval_requested event
+    assert pending.attributes["requests"][0]["name"] == "Approve restore"
+    for request in pending.attributes["requests"]:
+        assert "created_by" not in request
+        assert "description" not in request
 
     binary = hass.states.get(entity(hass, entry, "binary_sensor", "security_approval_pending"))
     assert binary.state == STATE_ON
@@ -125,7 +131,7 @@ async def test_pending_approvals_and_appliance_events_are_reported(
         assert er.async_get(hass).async_get(entity_id).device_id == device
 
 
-async def test_no_approvals_means_zero_and_off(hass: HomeAssistant, server) -> None:  # noqa: F811
+async def test_no_approvals_means_zero_and_off(hass: HomeAssistant, server) -> None:
     server.responses[APPROVALS] = paged([])
     entry = make_entry(api_version="1.3-rev3")
     await setup(hass, entry)
@@ -135,7 +141,7 @@ async def test_no_approvals_means_zero_and_off(hass: HomeAssistant, server) -> N
     assert state(hass, binary) == STATE_OFF
 
 
-async def test_older_revisions_have_no_security_events(hass: HomeAssistant, server) -> None:  # noqa: F811
+async def test_older_revisions_have_no_security_events(hass: HomeAssistant, server) -> None:
     entry = make_entry()
     await setup(hass, entry)
 
@@ -148,7 +154,9 @@ async def test_older_revisions_have_no_security_events(hass: HomeAssistant, serv
 
 
 async def test_a_refused_approval_endpoint_creates_nothing_and_is_not_retried(
-    hass: HomeAssistant, server, caplog  # noqa: F811
+    hass: HomeAssistant,
+    server,
+    caplog,
 ) -> None:
     server.responses[APPROVALS] = error(403, "Security Administrator only")
     entry = make_entry(api_version="1.3-rev3")
@@ -168,7 +176,7 @@ async def test_a_refused_approval_endpoint_creates_nothing_and_is_not_retried(
     assert len(calls(server, APPLIANCE)) == appliance_calls
 
 
-async def test_new_items_fire_on_the_bus_once(hass: HomeAssistant, server) -> None:  # noqa: F811
+async def test_new_items_fire_on_the_bus_once(hass: HomeAssistant, server) -> None:
     approval_fired = async_capture_events(hass, EVENT_APPROVAL_REQUESTED)
     appliance_fired = async_capture_events(hass, EVENT_APPLIANCE)
     server.responses[APPROVALS] = paged([approval("a-1", "Approve backup")])
@@ -190,7 +198,8 @@ async def test_new_items_fire_on_the_bus_once(hass: HomeAssistant, server) -> No
 
 
 async def test_the_appliance_request_asks_for_the_last_day_newest_first(
-    hass: HomeAssistant, server  # noqa: F811
+    hass: HomeAssistant,
+    server,
 ) -> None:
     server.responses[APPLIANCE] = paged([appliance_event("e-1")])
     entry = make_entry(api_version="1.3-rev3")
@@ -240,7 +249,8 @@ def test_appliance_event_tracker_keeps_the_latest_event() -> None:
 
 
 async def test_last_appliance_event_is_seeded_from_an_older_event(
-    hass: HomeAssistant, server  # noqa: F811
+    hass: HomeAssistant,
+    server,
 ) -> None:
     """With nothing in the last day, the newest older event fills Last Appliance Event once."""
 
@@ -269,7 +279,8 @@ async def test_last_appliance_event_is_seeded_from_an_older_event(
 
 
 async def test_no_appliance_events_at_all_is_looked_up_once(
-    hass: HomeAssistant, server  # noqa: F811
+    hass: HomeAssistant,
+    server,
 ) -> None:
     """A server with no events is not asked for the newest one on every poll."""
     entry = make_entry(api_version="1.3-rev3")
@@ -284,7 +295,8 @@ async def test_no_appliance_events_at_all_is_looked_up_once(
 
 
 async def test_a_windows_server_without_appliance_events_gets_no_sensors(
-    hass: HomeAssistant, server  # noqa: F811
+    hass: HomeAssistant,
+    server,
 ) -> None:
     """A Windows server with no appliance events of any age gets no appliance sensors."""
     server.responses[("service", "get_server_info")].platform = "Windows"
@@ -305,7 +317,8 @@ async def test_a_windows_server_without_appliance_events_gets_no_sensors(
 
 
 async def test_a_windows_server_with_older_appliance_events_keeps_the_sensors(
-    hass: HomeAssistant, server  # noqa: F811
+    hass: HomeAssistant,
+    server,
 ) -> None:
     """A Windows server managing appliances shows their events, even a quiet day after."""
     server.responses[("service", "get_server_info")].platform = "Windows"
@@ -324,7 +337,8 @@ async def test_a_windows_server_with_older_appliance_events_keeps_the_sensors(
 
 
 async def test_a_windows_server_loses_the_appliance_sensors_of_0_9_0(
-    hass: HomeAssistant, server  # noqa: F811
+    hass: HomeAssistant,
+    server,
 ) -> None:
     """Sensors an earlier version created on a Windows server are removed."""
     entry = make_entry(api_version="1.3-rev3")

@@ -5,6 +5,12 @@ from unittest.mock import patch
 
 import pytest
 
+# The fake VBR server most test modules take. Shared here so a test module names it only as a
+# parameter: imported into each module, it read as a redefinition to ruff (F811).
+from .test_behaviour import server
+
+__all__ = ["server"]
+
 # Modules some tests replace with stubs. Left in place, a stub leaks into every later test —
 # and with veeam-br installed, a later import of the real module then fails.
 _STUBBED_MODULES = ("veeam_br", "veeam_br.discovery")
