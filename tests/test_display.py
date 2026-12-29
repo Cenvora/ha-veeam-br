@@ -162,9 +162,9 @@ def test_raw_values_are_kept_alongside_the_labels():
 def test_prettified_sensors_expose_the_raw_value():
     sensor_source = (COMPONENT / "sensor.py").read_text(encoding="utf-8")
 
-    assert (
-        sensor_source.count('"raw_value"') >= 7
-    ), "each sensor whose state is now a label should expose the API value as an attribute"
+    assert sensor_source.count('"raw_value"') >= 7, (
+        "each sensor whose state is now a label should expose the API value as an attribute"
+    )
 
 
 def test_blueprints_still_match_after_prettifying():

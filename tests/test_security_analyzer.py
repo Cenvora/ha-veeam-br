@@ -5,8 +5,8 @@ Runs the integration against the fake server in test_behaviour.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 import logging
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -25,14 +25,13 @@ from custom_components.veeam_br.security_analyzer import (  # noqa: E402
 
 from .test_behaviour import (  # noqa: E402
     HEALTH_OK,
+    auto_enable_custom_integrations,  # noqa: F401 - the fixture
     error,
     make_entry,
     refresh,
     setup,
     state,
 )
-from .test_behaviour import auto_enable_custom_integrations  # noqa: F401 - the fixture
-from .test_behaviour import server  # noqa: F401 - the fixture
 
 PRACTICES = ("security", "get_best_practices_compliance_result")
 LAST_RUN = ("security", "get_security_analyzer_session")
@@ -69,14 +68,15 @@ def run(state_: str = "Stopped", result: str = "Warning", ended: bool = True):
     )
 
 
-def calls(server, key) -> list[dict]:  # noqa: F811
+def calls(server, key) -> list[dict]:
     return [
         kwargs for namespace, operation, kwargs in server.calls if (namespace, operation) == key
     ]
 
 
 async def test_violations_and_the_last_run_are_reported(
-    hass: HomeAssistant, server  # noqa: F811
+    hass: HomeAssistant,
+    server,
 ) -> None:
     server.responses[PRACTICES] = practices(
         practice(IMMUTABLE, "Immutable backups are used", "Violation", "Remediation planned"),
@@ -113,7 +113,7 @@ async def test_violations_and_the_last_run_are_reported(
     assert device == er.async_get(hass).async_get(BUTTON).device_id, "all on the Security device"
 
 
-async def test_a_clean_server_is_ok(hass: HomeAssistant, server) -> None:  # noqa: F811
+async def test_a_clean_server_is_ok(hass: HomeAssistant, server) -> None:
     server.responses[PRACTICES] = practices(practice(MFA, "MFA", "OK"))
     entry = make_entry()
     await setup(hass, entry)
@@ -123,7 +123,8 @@ async def test_a_clean_server_is_ok(hass: HomeAssistant, server) -> None:  # noq
 
 
 async def test_an_analyzer_that_never_ran_is_unknown_not_a_failure(
-    hass: HomeAssistant, server  # noqa: F811
+    hass: HomeAssistant,
+    server,
 ) -> None:
     entry = make_entry()
     await setup(hass, entry)
@@ -134,7 +135,8 @@ async def test_an_analyzer_that_never_ran_is_unknown_not_a_failure(
 
 
 async def test_while_running_the_last_run_shows_its_start_and_the_button_waits(
-    hass: HomeAssistant, server  # noqa: F811
+    hass: HomeAssistant,
+    server,
 ) -> None:
     server.responses[LAST_RUN] = run(state_="Working", result="None", ended=False)
     entry = make_entry()
@@ -144,7 +146,7 @@ async def test_while_running_the_last_run_shows_its_start_and_the_button_waits(
     assert state(hass, BUTTON) == STATE_UNAVAILABLE
 
 
-async def test_the_button_starts_a_run(hass: HomeAssistant, server) -> None:  # noqa: F811
+async def test_the_button_starts_a_run(hass: HomeAssistant, server) -> None:
     server.responses[START] = SimpleNamespace(id="run-2", state="Starting")
     entry = make_entry()
     await setup(hass, entry)
@@ -157,7 +159,7 @@ async def test_the_button_starts_a_run(hass: HomeAssistant, server) -> None:  # 
     assert len(calls(server, PRACTICES)) > polls, "refreshed afterwards"
 
 
-async def test_a_refused_start_raises(hass: HomeAssistant, server) -> None:  # noqa: F811
+async def test_a_refused_start_raises(hass: HomeAssistant, server) -> None:
     server.responses[START] = error(403, "Access denied")
     entry = make_entry()
     await setup(hass, entry)
@@ -167,7 +169,8 @@ async def test_a_refused_start_raises(hass: HomeAssistant, server) -> None:  # n
 
 
 async def test_a_new_violation_fires_once_and_a_rerun_does_not_refire(
-    hass: HomeAssistant, server  # noqa: F811
+    hass: HomeAssistant,
+    server,
 ) -> None:
     fired = async_capture_events(hass, EVENT_BEST_PRACTICE_VIOLATION)
     server.responses[PRACTICES] = practices(
@@ -204,7 +207,9 @@ async def test_a_new_violation_fires_once_and_a_rerun_does_not_refire(
 
 
 async def test_an_account_without_the_role_is_not_asked_again(
-    hass: HomeAssistant, server, caplog  # noqa: F811
+    hass: HomeAssistant,
+    server,
+    caplog,
 ) -> None:
     server.responses[PRACTICES] = error(403, "Access denied")
     entry = make_entry()
@@ -225,7 +230,9 @@ async def test_an_account_without_the_role_is_not_asked_again(
     "failure", ["practices", "last_run"], ids=["best practices fail", "last run fails"]
 )
 async def test_a_failure_leaves_the_analyzer_entities_unavailable(
-    hass: HomeAssistant, server, failure: str  # noqa: F811
+    hass: HomeAssistant,
+    server,
+    failure: str,
 ) -> None:
     entry = make_entry()
     await setup(hass, entry)
@@ -242,7 +249,9 @@ async def test_a_failure_leaves_the_analyzer_entities_unavailable(
 
 @pytest.mark.parametrize("api_version", ["1.2-rev1", "1.3-rev0"])
 async def test_every_revision_has_it(
-    hass: HomeAssistant, server, api_version: str  # noqa: F811
+    hass: HomeAssistant,
+    server,
+    api_version: str,
 ) -> None:
     server.responses[PRACTICES] = practices(practice(IMMUTABLE, "Immutable", "Violation"))
     entry = make_entry(api_version=api_version)
@@ -253,7 +262,8 @@ async def test_every_revision_has_it(
 
 
 async def test_the_paged_shape_of_api_1_3_rev3_is_read(
-    hass: HomeAssistant, server  # noqa: F811
+    hass: HomeAssistant,
+    server,
 ) -> None:
     """VBR 13.2 (API 1.3-rev3) returns the checks under "data", with pagination, not "items"."""
     server.responses[PRACTICES] = SimpleNamespace(

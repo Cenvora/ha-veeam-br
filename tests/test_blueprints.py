@@ -9,8 +9,8 @@ test_blueprint_behaviour.py runs them in Home Assistant.
 """
 
 import json
-from pathlib import Path
 import re
+from pathlib import Path
 
 import pytest
 import yaml
@@ -84,7 +84,7 @@ def test_source_url_matches_the_file_location(path):
     source_url = document["blueprint"].get("source_url")
 
     assert source_url, "needs source_url so Home Assistant can offer re-import"
-    expected = f"https://github.com/{REPO_SLUG}/blob/main/" f"{path.relative_to(REPO).as_posix()}"
+    expected = f"https://github.com/{REPO_SLUG}/blob/main/{path.relative_to(REPO).as_posix()}"
     assert source_url == expected, f"expected {expected}"
 
 
@@ -184,9 +184,9 @@ def test_result_matching_is_case_insensitive():
     """1.2-rev1 lower-cases some enums where 1.3-rev* capitalizes them."""
     for name in ("job_failed.yaml", "daily_backup_summary.yaml"):
         text = (BLUEPRINT_DIR / name).read_text(encoding="utf-8")
-        assert (
-            "| lower" in text or "map('lower')" in text
-        ), f"{name} should compare results case-insensitively across API revisions"
+        assert "| lower" in text or "map('lower')" in text, (
+            f"{name} should compare results case-insensitively across API revisions"
+        )
 
 
 def test_readme_links_every_blueprint():

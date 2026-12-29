@@ -8,15 +8,16 @@ run at all.
 
 from __future__ import annotations
 
-from pathlib import Path
 import shutil
+from pathlib import Path
 
 import pytest
 
 pytest.importorskip("pytest_homeassistant")
 
 from homeassistant.core import HomeAssistant  # noqa: E402
-from homeassistant.helpers import device_registry as dr, entity_registry as er  # noqa: E402
+from homeassistant.helpers import device_registry as dr  # noqa: E402
+from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component  # noqa: E402
 from pytest_homeassistant.common import (  # noqa: E402
     MockConfigEntry,
@@ -27,12 +28,12 @@ from custom_components.veeam_br.const import DOMAIN  # noqa: E402
 from custom_components.veeam_br.malware import EVENT_MALWARE  # noqa: E402
 from custom_components.veeam_br.move_copy import EVENT_MOVE_COPY  # noqa: E402
 from custom_components.veeam_br.recovery_appliances import EVENT_RECOVERY_APPLIANCE  # noqa: E402
+from custom_components.veeam_br.security_analyzer import (  # noqa: E402
+    EVENT_BEST_PRACTICE_VIOLATION,
+)
 from custom_components.veeam_br.security_events import (  # noqa: E402
     EVENT_APPLIANCE,
     EVENT_APPROVAL_REQUESTED,
-)
-from custom_components.veeam_br.security_analyzer import (  # noqa: E402
-    EVENT_BEST_PRACTICE_VIOLATION,
 )
 
 BLUEPRINT_DIR = Path(__file__).parent.parent / "blueprints" / "automation" / "veeam_br"
@@ -250,8 +251,7 @@ async def test_best_practice_violation_notifies(hass, tmp_path, entry, notify_ca
     data = notify_calls[0].data
     assert data["title"] == "Veeam best practice violated: MFA is enabled for all users"
     assert data["message"] == (
-        "MFA is enabled for all users is now in violation on vbr01.example.com. "
-        "2 users without MFA"
+        "MFA is enabled for all users is now in violation on vbr01.example.com. 2 users without MFA"
     )
 
 
@@ -422,8 +422,9 @@ async def test_appliance_event_notifies(hass, tmp_path, entry, notify_calls):
     assert len(notify_calls) == 1
     data = notify_calls[0].data
     assert data["title"] == "Veeam appliance warning: vsa01: SSH enabled"
-    assert ", by VBR01\alice. Remote access was turned on Server: vbr01.example.com." in (
-        data["message"]
+    assert (
+        ", by VBR01\alice. Remote access was turned on Server: vbr01.example.com."
+        in (data["message"])
     )
 
 

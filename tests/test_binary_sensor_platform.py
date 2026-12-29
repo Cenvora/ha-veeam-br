@@ -9,8 +9,8 @@ In the binary_sensor domain the same entities read as Connected/Disconnected, OK
 Running/Not running, with no per-entity strings to maintain.
 """
 
-from pathlib import Path
 import re
+from pathlib import Path
 
 import pytest
 

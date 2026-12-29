@@ -12,14 +12,13 @@ from homeassistant.const import EntityCategory  # noqa: E402
 from homeassistant.core import HomeAssistant  # noqa: E402
 from homeassistant.helpers import entity_registry as er  # noqa: E402
 
-from .test_behaviour import auto_enable_custom_integrations  # noqa: F401 - the fixture
 from .test_behaviour import (  # noqa: E402
+    auto_enable_custom_integrations,  # noqa: F401 - the fixture
     job,
     make_entry,
     paged,
     setup,
 )
-from .test_behaviour import server  # noqa: F401 - the fixture
 
 JOBS = ("jobs", "get_all_jobs_states")
 TARGET = "sensor.vbr_job_nightly_vms_target"
@@ -30,7 +29,7 @@ def job_with(**fields):
     return SimpleNamespace(**{**vars(job()), **fields})
 
 
-async def test_the_target_name_is_shown(hass: HomeAssistant, server) -> None:  # noqa: F811
+async def test_the_target_name_is_shown(hass: HomeAssistant, server) -> None:
     server.responses[JOBS] = paged(
         [
             job_with(
@@ -53,7 +52,9 @@ async def test_the_target_name_is_shown(hass: HomeAssistant, server) -> None:  #
 
 @pytest.mark.parametrize("api_version", ["1.3-rev2", "1.3-rev1"])
 async def test_without_a_target_name_the_repository_is_shown(
-    hass: HomeAssistant, server, api_version: str  # noqa: F811
+    hass: HomeAssistant,
+    server,
+    api_version: str,
 ) -> None:
     # 1.3-rev1 has no targetName; a 1.3-rev2 job may not report one either
     server.responses[JOBS] = paged(
@@ -69,7 +70,9 @@ async def test_without_a_target_name_the_repository_is_shown(
 
 @pytest.mark.parametrize("empty", [None, ""])
 async def test_no_target_at_all_is_unknown(
-    hass: HomeAssistant, server, empty  # noqa: F811
+    hass: HomeAssistant,
+    server,
+    empty,
 ) -> None:
     server.responses[JOBS] = paged([job_with(target_name=empty, repository_name=empty)])
     entry = make_entry()

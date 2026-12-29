@@ -23,6 +23,7 @@ from custom_components.veeam_br.recovery_appliances import (  # noqa: E402
 
 from .test_behaviour import (  # noqa: E402
     HEALTH_OK,
+    auto_enable_custom_integrations,  # noqa: F401 - the fixture
     error,
     make_entry,
     paged,
@@ -30,8 +31,6 @@ from .test_behaviour import (  # noqa: E402
     setup,
     state,
 )
-from .test_behaviour import auto_enable_custom_integrations  # noqa: F401 - the fixture
-from .test_behaviour import server  # noqa: F401 - the fixture
 
 APPLIANCES = ("agents", "get_agents_recovery_appliances")
 SENSOR = "sensor.vbr_server_vbr01_recovery_appliances_connected"
@@ -68,7 +67,8 @@ def appliance(
 
 
 async def test_connected_appliances_are_counted_and_listed(
-    hass: HomeAssistant, server  # noqa: F811
+    hass: HomeAssistant,
+    server,
 ) -> None:
     server.responses[APPLIANCES] = paged(
         [
@@ -100,7 +100,7 @@ async def test_connected_appliances_are_counted_and_listed(
     assert request["limit"] == 10000
 
 
-async def test_none_connected_reads_zero(hass: HomeAssistant, server) -> None:  # noqa: F811
+async def test_none_connected_reads_zero(hass: HomeAssistant, server) -> None:
     entry = make_entry()
     await setup(hass, entry)
 
@@ -108,7 +108,8 @@ async def test_none_connected_reads_zero(hass: HomeAssistant, server) -> None:  
 
 
 async def test_an_appliance_connecting_fires_once(
-    hass: HomeAssistant, server  # noqa: F811
+    hass: HomeAssistant,
+    server,
 ) -> None:
     fired = async_capture_events(hass, EVENT_RECOVERY_APPLIANCE)
     server.responses[APPLIANCES] = paged(
@@ -136,7 +137,7 @@ async def test_an_appliance_connecting_fires_once(
     assert isinstance(data["connected_since"], str)
 
 
-async def test_reconnecting_fires_again(hass: HomeAssistant, server) -> None:  # noqa: F811
+async def test_reconnecting_fires_again(hass: HomeAssistant, server) -> None:
     fired = async_capture_events(hass, EVENT_RECOVERY_APPLIANCE)
     server.responses[APPLIANCES] = paged([appliance("a-1", "fs01")])
     entry = make_entry()
@@ -151,7 +152,8 @@ async def test_reconnecting_fires_again(hass: HomeAssistant, server) -> None:  #
 
 
 async def test_a_failure_leaves_the_sensor_unavailable(
-    hass: HomeAssistant, server  # noqa: F811
+    hass: HomeAssistant,
+    server,
 ) -> None:
     entry = make_entry()
     await setup(hass, entry)
@@ -166,7 +168,9 @@ async def test_a_failure_leaves_the_sensor_unavailable(
 
 @pytest.mark.parametrize("api_version", ["1.2-rev1", "1.3-rev1"])
 async def test_older_revisions_do_not_ask(
-    hass: HomeAssistant, server, api_version: str  # noqa: F811
+    hass: HomeAssistant,
+    server,
+    api_version: str,
 ) -> None:
     entry = make_entry(api_version=api_version)
     await setup(hass, entry)

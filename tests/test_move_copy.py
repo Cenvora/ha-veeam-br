@@ -30,7 +30,6 @@ from .test_behaviour import (  # noqa: E402
     error,
     make_entry,
     refresh,
-    server,  # noqa: F401 - the fixture
     setup,
     state,
 )
@@ -62,7 +61,7 @@ def session(
     )
 
 
-def calls(server, key) -> list[dict]:  # noqa: F811
+def calls(server, key) -> list[dict]:
     return [
         kwargs for namespace, operation, kwargs in server.calls if (namespace, operation) == key
     ]
@@ -80,7 +79,7 @@ async def manage(hass: HomeAssistant, entry, session_id: str = WAITING, action: 
 
 async def test_the_server_reports_sessions_awaiting_action(
     hass: HomeAssistant,
-    server,  # noqa: F811
+    server,
 ) -> None:
     server.responses[SESSIONS] = [
         session(LATER, hours_ago=1, job_id="unknown-job", type_="PerVmCopyBackup"),
@@ -102,7 +101,7 @@ async def test_the_server_reports_sessions_awaiting_action(
     assert calls(server, SESSIONS) == [{}], "a plain array: nothing to page"
 
 
-async def test_nothing_waiting_reads_zero(hass: HomeAssistant, server) -> None:  # noqa: F811
+async def test_nothing_waiting_reads_zero(hass: HomeAssistant, server) -> None:
     entry = make_entry()
     await setup(hass, entry)
 
@@ -112,7 +111,7 @@ async def test_nothing_waiting_reads_zero(hass: HomeAssistant, server) -> None: 
 
 async def test_a_session_that_starts_waiting_fires_once(
     hass: HomeAssistant,
-    server,  # noqa: F811
+    server,
 ) -> None:
     fired = async_capture_events(hass, EVENT_MOVE_COPY)
     server.responses[SESSIONS] = [session(WAITING, hours_ago=5)]
@@ -132,7 +131,7 @@ async def test_a_session_that_starts_waiting_fires_once(
 async def test_an_account_without_the_role_is_not_asked_again(
     hass: HomeAssistant,
     server,
-    caplog,  # noqa: F811
+    caplog,
 ) -> None:
     server.responses[SESSIONS] = error(403, "Access denied")
     entry = make_entry()
@@ -149,7 +148,7 @@ async def test_an_account_without_the_role_is_not_asked_again(
 
 async def test_a_failure_leaves_the_sensor_unavailable(
     hass: HomeAssistant,
-    server,  # noqa: F811
+    server,
 ) -> None:
     entry = make_entry()
     await setup(hass, entry)
@@ -166,7 +165,7 @@ async def test_a_failure_leaves_the_sensor_unavailable(
 async def test_older_revisions_neither_ask_nor_offer(
     hass: HomeAssistant,
     server,
-    api_version: str,  # noqa: F811
+    api_version: str,
 ) -> None:
     entry = make_entry(api_version=api_version)
     await setup(hass, entry)
@@ -187,7 +186,7 @@ async def test_the_action_settles_a_session(
     hass: HomeAssistant,
     server,
     action: str,
-    expected: str,  # noqa: F811
+    expected: str,
 ) -> None:
     server.responses[SESSIONS] = [session(WAITING)]
     server.responses[MANAGE] = SimpleNamespace(id=LATER, state=SimpleNamespace(value="Starting"))
@@ -205,7 +204,7 @@ async def test_the_action_settles_a_session(
     assert len(calls(server, SESSIONS)) > polls, "refreshed afterwards"
 
 
-async def test_a_refused_action_raises(hass: HomeAssistant, server) -> None:  # noqa: F811
+async def test_a_refused_action_raises(hass: HomeAssistant, server) -> None:
     server.responses[MANAGE] = error(400, "The session is not awaiting action", "BadRequest")
     entry = make_entry()
     await setup(hass, entry)
@@ -217,7 +216,7 @@ async def test_a_refused_action_raises(hass: HomeAssistant, server) -> None:  # 
 
 async def test_bad_input_is_refused_before_asking(
     hass: HomeAssistant,
-    server,  # noqa: F811
+    server,
 ) -> None:
     entry = make_entry()
     await setup(hass, entry)
